@@ -540,6 +540,7 @@ select, .btn { transition: background-color .15s ease, border-color .15s ease, c
   display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--accent-fill); color: #fff;
   font-size: 11px; font-weight: 600; line-height: 17px; vertical-align: 1px;
 }
+.newtag.downloaded { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .flag.upd { color: var(--warn); }
 .meta > * { white-space: nowrap; flex: none; }
 .meta > span:not(.flags):not(.cat):not(.psdtag):not(.vcount) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -18,17 +18,23 @@ const LT = {
 function hasUpd(a) { return !!a.upd || !!a.updBusy; }
 // the filters of this file: 「有更新」, and the assets no base body was found for (from 「适配对照」)
 function ltMatch(a) {
+  if (S.recent === "downloaded") return !!a.downloaded;
   if (S.recent === "upd") return hasUpd(a);
   if (S.recent === "nobase") return !(a.bases || []).length;
   return true;
 }
 function ltRecentNav(nUpd) {
-  return (nUpd || S.recent === "upd" ? navItem("有更新", nUpd, S.recent === "upd", `data-recent="upd"`, "#ffb547") : "") +
+  const active = S.recent === "downloaded";
+  const n = countUnits((S.data.assets || []).filter(a => a.downloaded && matches(a, "recent")));
+  return (n || active ? navItem("已下载", n, active, 'data-recent="downloaded"', "var(--ok)") : "") +
+    (nUpd || S.recent === "upd" ? navItem("有更新", nUpd, S.recent === "upd", `data-recent="upd"`, "#ffb547") : "") +
     (S.recent === "nobase" ? navItem("未识别适配素体", "", true, `data-recent="nobase"`, "#6c7088") : "");
 }
 function ltUpdTag(a) {
   const n = Array.isArray(a) ? (a.find(hasUpd) || {}).upd : a.upd;
-  return n ? `<span class="updtag" title="${esc(ltNoteLines(n).map(l => l[0] + "：" + l[1]).join("\n"))}">有更新</span>` : "";
+  const got = Array.isArray(a) ? a.some(m => m.downloaded) : a.downloaded;
+  const tag = got ? '<span class="newtag downloaded">已下载</span>' : "";
+  return tag + (n ? `<span class="updtag" title="${esc(ltNoteLines(n).map(l => l[0] + "：" + l[1]).join("\n"))}">有更新</span>` : "");
 }
 function ltOver(j) { return ["done", "failed", "cancelled"].includes(j.stage); }
 function ltJobFor(a) { return LT.jobs.find(j => j.key === a.key); }
@@ -222,7 +228,11 @@ function ltDrawUpdRun() {
 }
 
 // ---------- 整理 ----------
-function ltBarBtn() { return `<button class="btn small ghost" id="btnTidy" title="查找重复文件和可清理的压缩包，查看占用空间和适配对照">整理</button>`; }
+function ltBarBtn() {
+  const active = S.recent === "downloaded";
+  return `<button class="btn small ${active ? "primary" : "ghost"}" id="btnDownloaded" aria-pressed="${active}">${ICON.download}<span>已下载</span></button>
+    <button class="btn small ghost" id="btnTidy" title="查找重复文件和可清理的压缩包，查看占用空间和适配对照">整理</button>`;
+}
 const LT_TABS = [["dup", "重复文件"], ["arc", "可清理的压缩包"], ["space", "占用空间"], ["compat", "适配对照"], ["cover", "封面"]];
 async function ltOpenTidy(tab) {
   const t = LT.tidy;
@@ -706,6 +716,13 @@ Object.assign(ENTER_GOES, { lt_exp_dir: '#modal [data-lt="expgo"]', lt_imp_path:
 document.addEventListener("change", e => { const r = e.target.closest && e.target.closest("[data-ltae]"); if (r && r.checked) ltAEPick(r.dataset.ltae); });
 document.addEventListener("click", async e => {
   const t = e.target;
+  if (t.closest("#btnDownloaded")) {
+    S.recent = S.recent === "downloaded" ? "" : "downloaded";
+    if (S.share === "panonly") S.share = "all";
+    if (S.purchase === "missing") S.purchase = "all";
+    renderSide(); renderGrid(); $(".main").scrollTop = 0;
+    return;
+  }
   if (t.closest("#btnTidy")) return ltOpenTidy();
   const b = t.closest("[data-lt]");
   // a file or folder shown in one of this file's dialogs: opened where it is

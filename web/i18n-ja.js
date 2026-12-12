@@ -5285,7 +5285,9 @@ I18N.add("ja", {
     "展开 AI 对话": "AI との会話を開く",
     // --- 2.0.11: the conversation panel's titles ---
     "AI 对话": "AI との会話",
-    "AI 设置": "AI 設定"
+    "AI 设置": "AI 設定",
+    // --- 2.1.0: manual feedback and invitation ---
+    "期待大家更多的反馈和Bug建议": "ご意見や不具合のご報告、ご提案をお待ちしています。"
   },
   "patterns": [
     // --- the player's スキ！ on Booth onto the wish list ---
@@ -6624,6 +6626,8 @@ I18N.add("ja", {
     ["图片 {#n}", "画像 {n}"],
     // --- 2.0.11: the pipeline page with the AI conversation beside it ---
     ["执行了 {#n} 个操作", "{n} 件の操作を実行"],
-    ["（{#n} 个未成功）", "（{n} 件失敗）"]
+    ["（{#n} 个未成功）", "（{n} 件失敗）"],
+    // --- 2.1.0: manual feedback and invitation ---
+    ["如果反馈提交失败，请将邮件手动发送至 {m}", "フィードバックを送信できない場合は、{m|raw} 宛に直接メールをお送りください"]
   ]
 });

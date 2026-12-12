@@ -167,6 +167,7 @@ async function load() {
   if (prev && !gumWas && d.gumroad && d.gumroad.loggedIn) gumLoggedIn();
   if (d.xyBase) { XY_BASE = d.xyBase; XY_HOME = XY_BASE + "/"; }
   S.groups = new Map(); S.byKey = new Map();
+  S.localPurchases = new Set((d.assets || []).filter(a => a.purchase && isLocal(a)).map(a => a.purchase.id));
   for (const a of d.assets || []) {
     S.byKey.set(a.key, a);
     if (a.group) { if (!S.groups.has(a.group)) S.groups.set(a.group, []); S.groups.get(a.group).push(a); }
@@ -206,6 +207,9 @@ function panNames(a) {
   walk(a.pan.files); return (a._panNames = out.join(" "));
 }
 function isLocal(a) { return !a.virtual && !a.panOnly; }
+function missingPurchase(a) {
+  return !!a.purchase && !isLocal(a) && !S.localPurchases.has(a.purchase.id);
+}
 // whose product page an asset is tied to: "linked" (Booth or Gumroad), "auto" (matched by its name, not confirmed
 // yet), "none" (the player said it is not from Booth) or "unlinked"
 function linkState(a) {
@@ -224,8 +228,8 @@ function matches(a, skip = "") {
     const p = S.purchase;
     if (p === "all" && a.virtual) return false;
     if (p === "bought" && !a.purchase) return false;
-    if (p === "local" && (!a.purchase || a.virtual)) return false;
-    if (p === "missing" && !a.virtual) return false;
+    if (p === "local" && (!a.purchase || !isLocal(a))) return false;
+    if (p === "missing" && !missingPurchase(a)) return false;
     if (p === "other" && (a.purchase || a.virtual)) return false;
   }
   if (skip !== "cat" && S.cat !== "全部" && a.category !== S.cat) return false;
@@ -432,7 +436,7 @@ function renderSide() {
     ? `<h3 class="withact">Gumroad 已购${gum.busy ? `<button class="h3act" id="btnGumCancel">取消同步</button>` : `<button class="h3act" id="btnGumSync" title="${gum.loggedIn ? (gum.lastSync ? "上次同步：" + esc(fmtTime(gum.lastSync)) : "同步已购") : "登录已失效，请重新登录"}">${gum.loggedIn ? "重新同步" : "登录"}</button>`}</h3>`
     : `<h3>Gumroad 已购</h3><div class="cta">${gum.waiting ? `<span class="muted small">请在打开的页面中登录…</span>` : `<button class="btn small" id="btnGumSync">登录并同步 Gumroad</button>`}</div>`;
   if (hasBought) {
-    const local = nU(a => a.purchase && !a.virtual), miss = nU(a => a.virtual);
+    const local = nU(a => a.purchase && isLocal(a)), miss = nU(missingPurchase);
     const other = nU(a => !a.purchase && !a.virtual), localAll = nU(a => !a.virtual), bought = nU(a => a.purchase);
     h += navItem("全部本地", localAll, S.purchase === "all", `data-purchase="all"`) +
       navItem("已购已下载", local, S.purchase === "local", `data-purchase="local"`, "#ff5a6a") +
@@ -599,7 +603,7 @@ function renderGrid() {
     gridPut(`<div class="empty">${!(d.assets || []).some(a => !a.virtual) && S.purchase === "all"
       ? (scanning ? `<h2>正在扫描…</h2>`
         : `<h2>暂无素材</h2><button class="btn primary" id="emptySettings">打开设置</button>`)
-      : S.purchase === "missing" && !(d.assets || []).some(a => a.virtual) ? `<h2>已购商品均已下载</h2>`
+      : S.purchase === "missing" && !(d.assets || []).some(missingPurchase) ? `<h2>已购商品均已下载</h2>`
       : `<h2>未找到符合条件的素材</h2>${S.q ? qHelpHTML() : ""}`}</div>`);
     return;
   }
@@ -2861,7 +2865,7 @@ function fbKeep() {
   f.text = $("#fb_text").value; f.contact = $("#fb_contact").value; f.withInfo = $("#fb_info").checked;
   if ($("#fb_run")) f.withRun = $("#fb_run").checked;
 }
-function fbMail() { return (S.fb && S.fb.mail) || "Coko_Iya@163.com"; }
+function fbMail() { return (S.fb && S.fb.mail) || "coko_iya@yahoo.co.jp"; }
 function fbPlain() {
   const f = S.fb;
   return `【${f.kind}】\n${f.text.trim()}${f.contact.trim() ? "\n\n联系方式：" + f.contact.trim() : ""}${f.withInfo && f.info ? "\n\n---\n" + f.info : ""}${f.withRun && f.run ? "\n\n---\n" + f.run : ""}`;
@@ -2869,10 +2873,11 @@ function fbPlain() {
 function renderFeedback() {
   const f = S.fb, m = $("#modal");
   let body, foot;
+  const manualMail = `<p class="fbmanual">如果反馈提交失败，请将邮件手动发送至 ${esc(fbMail())}。</p>`;
   const fallback = `<div class="btnrow"><button class="btn small" data-m="fbcopy">复制内容</button><button class="btn small" data-m="fbmail">通过邮件客户端发送</button><button class="btn small" data-m="fbaddr">复制邮箱地址</button></div>`;
   if (f.sent && f.note) {
     body = `<p class="lead">${esc(f.note)}</p>
-      <div class="fberr"><p>也可复制内容后发送邮件至 ${esc(fbMail())}。</p>${fallback}</div>`;
+      <div class="fberr">${manualMail}${fallback}</div>`;
     foot = `<span class="spacer"></span><button class="btn primary" data-m="close">确定</button>`;
   } else if (f.sent) {
     body = `<p class="lead">反馈已发送，感谢支持。</p>`;
@@ -2885,8 +2890,8 @@ function renderFeedback() {
         <details class="fbinfo"><summary>查看内容</summary><pre id="fb_infopre">${esc(f.info || "正在加载…")}</pre></details></div>
       ${f.run ? `<div class="row"><label class="check" style="padding:0"><input type="checkbox" id="fb_run"${f.withRun ? " checked" : ""}> 附带最近一次运行的摘要</label>
         <details class="fbinfo"><summary>查看内容</summary><pre id="fb_runpre">${esc(f.run)}</pre></details></div>` : ""}
-      ${f.err ? `<div class="fberr"><p><b>${esc(f.err)}</b></p><p>可复制内容后发送邮件至 ${esc(fbMail())}。</p>${fallback}</div>` : ""}`;
-    foot = `<span class="muted small">作者邮箱：${esc(fbMail())}</span><span class="spacer"></span><button class="btn ghost" data-m="close">取消</button>
+      ${f.err ? `<div class="fberr"><p><b>${esc(f.err)}</b></p>${manualMail}${fallback}</div>` : manualMail}`;
+    foot = `<span class="spacer"></span><button class="btn ghost" data-m="close">取消</button>
       <button class="btn primary" data-m="fbsend"${f.sending ? " disabled" : ""}>${f.sending ? "正在发送…" : "发送"}</button>`;
   }
   m.innerHTML = `<div class="mhead">反馈与建议</div><div class="mbody">${body}</div><div class="mfoot">${foot}</div>`;
@@ -4076,10 +4081,10 @@ document.addEventListener("click", async e => {
   const au = t.closest("[data-aiu]");
   if (au && window.aiUsageAct) { aiUsageAct(au); return; }
   if (t.closest("#btnDLMissing")) {
-    const list = (S.data.assets || []).filter(a => a.virtual && matches(a));
+    const list = [...new Map((S.data.assets || []).filter(a => missingPurchase(a) && matches(a)).map(a => [a.purchase.id, a])).values()];
     if (!confirm(`下载这 ${list.length} 件已购商品？文件将保存到 ${S.data.dlDir}。`)) return;
     S.dlAsked = Date.now();
-    const r = await api("/api/booth/download/missing", { items: list.map(a => a.boothId) });
+    const r = await api("/api/booth/download/missing", { items: list.map(a => a.purchase.id) });
     toast(r.n ? `开始下载 ${r.n} 个文件` : "没有可下载的文件"); poll(true); return;
   }
   if (t.closest("#vLib")) { if (S.view === "lib" && S.web.open.lib) closeWeb(); else setView("lib"); return; }

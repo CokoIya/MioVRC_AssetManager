@@ -7,8 +7,8 @@
 
 const CLOUD_NAME = { gd: "Google Drive", db: "Dropbox" };
 
-// a share card's key, on any of the services
-function isNetdiskKey(k) { return /^(pan|gd|db):/.test(k || ""); }
+// A share or a card scanned from the player's own netdisk.
+function isNetdiskKey(k) { return /^(pan|pandisk|gd|db):/.test(k || ""); }
 // where the share links of a text stand (-1: none of that kind); the server reads the links themselves
 const CLOUD_RE = {
   gd: /(drive|docs)\.google\.com\/((a\/[^\/\s]+|u\/\d+|corp)\/)*(file\/|open\?|uc\?|drive\/|folderview\?|embeddedfolderview\?)|drive\.usercontent\.google\.com\//i,
