@@ -176,7 +176,7 @@ function nbGo(step) {
   if (step === "base") return nbBasesOpen();
   if (step === "dress") { // the library, at the bases while the basket has none, else at the clothes
     const hasBase = typeof OC !== "undefined" && OC.items.some(i => i.group === "base");
-    setView("lib"); S.cat = hasBase ? "衣服" : "素体"; renderSide(); renderGrid(); return;
+    setView("lib"); S.review = "all"; S.style = ""; S.cat = hasBase ? "衣服" : "素体"; renderSide(); renderGrid(); return;
   }
   if (step === "upload") { if (typeof openGuide === "function") { openGuide(); if (typeof guideDraw === "function") { guidePage = GUIDE_PAGES.length - 1; guideDraw(); } } return; }
   if (step === "see") return openURL(NB_SEE_URL);
