@@ -18,6 +18,14 @@
 //   Sentence case; no full stop on labels, buttons and one-line notices.
 I18N.add("en", {
   "exact": {
+    // --- 2.1.1 ---
+    "关联 Booth 商品后，优先显示已缓存的候选图。后台忙时会排队获取原图，加载失败也会保留已有封面": "When linking a Booth item, the cached preview appears first. Full images are queued when busy. If loading fails, the existing cover stays in place",
+    "修复部分分类子文件夹中的素材漏扫，以及多素体版本被误拆的问题。升级后请点击「重新扫描」": "Fixed missed assets in some category folders and incorrectly split avatar variants. Rescan after updating",
+    "修正 AI 调用 Unity 的部分参数。编译或重载期间会等待服务恢复，无法确认操作结果时暂停并提示检查工程": "Fixed arguments for some AI operations in Unity. The app waits during compilation or reload and pauses for you to check the project if the outcome is unknown",
+    "AI 对话中的说明书默认折叠，展开后可单独滚动。点击「跳过并关闭」可跳过本次可选步骤": "Instructions in AI chat start collapsed and scroll separately when expanded. Choose “Skip and close” to skip these optional steps",
+    "跳过并关闭": "Skip and close",
+    "Unity 连接中断，无法确认操作是否已执行。请检查工程后再继续": "Lost the connection to Unity. The operation may have run. Check the project before continuing",
+    "script 的 create 不接受 scriptPath。请先用 unity_find_skills 核对参数，再将文件名和所在目录分别放入 scriptName 和 folder。未执行": "script.create does not accept scriptPath. Check unity_find_skills and pass the script name and directory separately in scriptName and folder. Nothing ran",
     // --- translating: Bing, then Microsoft's, then Google's ---
     "Bing 翻译要求人机验证（请求太频繁），请过几分钟再试": "Bing Translator is asking for a captcha (too many requests). Try again in a few minutes",
     "Bing 翻译的次数暂时用完了，请稍后再试": "Bing Translator's free limit is used up for now. Try again later",

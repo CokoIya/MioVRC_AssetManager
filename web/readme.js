@@ -69,3 +69,25 @@ document.addEventListener("click", e => {
   if (!b || !S.openKey) return;
   if (b.dataset.rm === "read") { const r = RM.info.get(S.openKey); rmRead(S.openKey, r && (r.steps || []).length > 0); }
 });
+
+// The pipeline asks once whether to run all outstanding steps. Keep the summary and
+// the decision visible, and leave the full text available in the conversation.
+const rmBaseStepHTML = aiStepHTML;
+aiStepHTML = function (s, inGroup) {
+  if (s.kind !== "ask" || s.code !== "readme") return rmBaseStepHTML(s, inGroup);
+  const text = String(s.text || ""), cut = text.indexOf("\n");
+  const title = cut > 0 ? text.slice(0, cut) : "说明书", body = cut > 0 ? text.slice(cut + 1) : text;
+  const actions = s.busy
+    ? `<div class="btnrow"><button class="btn small primary" data-ai="allow">仅本次允许</button><button class="btn small" data-ai="deny">跳过并关闭</button></div>`
+    : `<div class="out">${esc(s.out || "")}</div>`;
+  return `<div class="aistep ask rmask${s.busy ? " open" : ""}">
+    <button type="button" data-rm-fold aria-expanded="false"><span>${esc(title)}</span><span>展开</span><span>收起</span></button>
+    <div class="rmaskbody" tabindex="0" hidden>${esc(body)}</div>${actions}</div>`;
+};
+document.addEventListener("click", e => {
+  const toggle = e.target.closest("[data-rm-fold]");
+  if (!toggle) return;
+  const body = toggle.nextElementSibling;
+  body.hidden = !body.hidden;
+  toggle.setAttribute("aria-expanded", String(!body.hidden));
+});

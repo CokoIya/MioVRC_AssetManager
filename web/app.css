@@ -951,6 +951,25 @@ body.paneon .toast.on { transform: translate(-50%, 0); }
 .pchat .ailog { flex: 1 1 auto; min-height: 120px; max-height: none; display: flex; flex-direction: column; gap: 2px; background: var(--bg); padding: 12px; scroll-behavior: smooth; }
 .pchat .pipe-result:empty { display: none; }
 .pchat .pipe-result .aistep.ask { margin: 0; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); animation: aiin .22s ease-out; }
+/* Long consent prompts scroll independently of the conversation and their answers. */
+.pchat:has(.pipe-result .ask) .ailog { flex-basis: 0; min-height: clamp(60px, 100% - 420px, 120px); }
+/* Waiting for an answer is not a new planning turn. */
+.pchat:has(.pipe-result .ask) .ailog > .tool.busy:has(> .spin + .out) { display: none; }
+.pchat:has(.pipe-result .ask) #ai_cfg { max-height: clamp(50px, 100% - 390px, 220px); overflow: auto; }
+.pchat:has(.pipe-result .ask) .aiimgs { flex: none; margin: 0; max-height: 40px; overflow-y: auto; }
+.pchat:has(.pipe-result .ask) .aiimg { width: 40px; height: 40px; }
+.pchat:has(.pipe-result .ask):has(.aiimgs:not([hidden])) #ai_cfg { max-height: clamp(30px, 100% - 440px, 180px); }
+.pchat .pipe-result:not(:empty) { display: flex; flex-direction: column; min-height: 0; max-height: min(38%, 320px); }
+.pchat .pipe-result .aistep.ask { display: flex; flex-direction: column; min-height: 0; }
+.pchat .pipe-result .aistep.ask > div:first-child, .rmaskbody { overflow-y: auto; overscroll-behavior: contain; }
+.pchat .pipe-result .aistep.ask .btnrow { flex: none; }
+.aistep.rmask { white-space: normal; }
+.rmask [data-rm-fold] { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; padding: 0; text-align: left; background: none; border: 0; color: inherit; border-radius: 4px; font: inherit; cursor: pointer; }
+.rmask [data-rm-fold] > span:first-child { flex: 1; font-weight: 600; }
+.rmask [data-rm-fold] > span + span { color: var(--muted); }
+.rmask [data-rm-fold]:hover > span + span { color: var(--text); text-decoration: underline; }
+.rmask [aria-expanded="false"] > span:last-child, .rmask [aria-expanded="true"] > span:nth-child(2) { display: none; }
+.rmaskbody { margin-top: 6px; padding-right: 4px; max-height: min(30vh, 250px); white-space: pre-wrap; }
 .pchat .aifoot { display: flex; flex-direction: column; gap: 6px; }
 .pchat .aifoot textarea { width: 100%; min-height: 64px; max-height: 200px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
 .pchat .aifoot textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
