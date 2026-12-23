@@ -151,8 +151,7 @@ async function ltRefresh() {
       if (changed || first || jobsWas !== JSON.stringify(LT.jobs)) ltDrawLive();
       if (fresh) toast(`${fresh} 个素材有更新`, 7000, () => {
         if (S.view !== "lib") setView("lib");
-        S.q = ""; $("#q").value = ""; S.cat = "全部"; S.style = ""; S.bases.clear(); S.usage = S.share = S.root = S.link = "all"; S.purchase = "all";
-        S.recent = "upd"; renderSide(); renderGrid(); $(".main").scrollTop = 0;
+        clearFilters({ recent: "upd" });
       });
     }
   } catch (e) {} finally { LT.busy = false; }
@@ -812,10 +811,7 @@ document.addEventListener("click", async e => {
       closeModal();
       if (S.view !== "lib") setView("lib");
       if (S.web.open.lib) closeWeb();
-      S.q = ""; $("#q").value = ""; S.style = ""; S.usage = S.share = S.root = S.link = "all"; S.purchase = "all";
-      S.cat = cat || "全部"; S.bases.clear(); S.recent = "";
-      if (base) S.bases.add(base); else S.recent = "nobase";
-      renderSide(); renderGrid(); $(".main").scrollTop = 0; return;
+      clearFilters({ recent: base ? "" : "nobase", cat: cat || "全部", base }); return;
     }
     // moving the library
     case "aeopen": closeModal(); return ltOpenAE("ae");

@@ -273,6 +273,20 @@ select, .btn { transition: background-color .15s ease, border-color .15s ease, c
 .meta { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 4px; font-size: 12px; color: var(--faint); }
 .cat { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .cat i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.catline { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 5px; font-size: 12px; }
+.catline + .meta { margin-top: 0; padding-top: 0; }
+.catline button { padding: 0; background: none; border: 0; cursor: pointer; font: inherit; }
+.catline .cat { min-width: 0; height: 26px; }
+.catline .cat i, .catline .cat svg { flex: none; }
+.catline .cat svg { width: 13px; height: 13px; color: var(--faint); }
+.catline .cat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catline .cat:hover, .catline .cat:hover svg { color: var(--text); }
+.catline .confirmcat, .catline .reviewed { flex: none; margin-left: auto; }
+.catline .confirmcat { height: 26px; padding: 0 8px; border-radius: 6px; color: var(--accent-text); background: var(--accent-soft); }
+.catline .confirmcat:hover { background: var(--accent-fill); color: #fff; }
+.catline .reviewed { color: var(--ok); }
+.grid.bulk .catline button { pointer-events: none; }
+.grid.bulk .catline .confirmcat, .grid.bulk .catline .cat svg { display: none; }
 .meta .flags { margin-left: auto; display: flex; gap: 5px; }
 .flag { width: 16px; height: 16px; }
 .flag.pan { color: var(--pan); }

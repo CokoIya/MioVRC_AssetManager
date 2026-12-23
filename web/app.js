@@ -46,7 +46,7 @@ const linkBtns = cls => `<button class="${cls}" data-link="group" title="加入 
 
 const S = {
   data: null, rev: 0,
-  q: "", cat: "全部", style: "", recent: "", bases: new Set(), usage: "all", share: "all", root: "all", purchase: "all", link: "all", showHidden: false, sort: "recent",
+  q: "", review: "all", cat: "全部", style: "", recent: "", bases: new Set(), usage: "all", share: "all", root: "all", purchase: "all", link: "all", showHidden: false, sort: "recent",
   openKey: null, setup: null, bs: null, desc: {}, dirty: new Set(), coverPick: null, stylePick: null, groups: new Map(), panOpen: new Set(), panClosed: new Set(), panSel: new Set(),
   view: "lib", shopOpen: null, projs: null, pq: "",
   scrollAt: {}, // where each list was scrolled to (listKey)
@@ -189,8 +189,7 @@ function announceChanges(prev, list) {
   if (!nf && !nc) return;
   const show = what => () => { // only those, whatever else was filtered
     if (S.view !== "lib") setView("lib");
-    S.q = ""; $("#q").value = ""; S.cat = "全部"; S.style = ""; S.bases.clear(); S.usage = S.share = S.root = S.link = "all"; S.purchase = "all";
-    S.recent = what; renderSide(); renderGrid(); $(".main").scrollTop = 0;
+    clearFilters({ recent: what });
   };
   if (nf) {
     const cats = [...new Set(fresh.map(a => a.category).filter(Boolean))].slice(0, 3).join("、");
@@ -218,6 +217,15 @@ function linkState(a) {
 }
 function usedStatus(a) { return (a.usage || []).some(u => u.status === "used") ? "used" : (a.usage || []).length ? "partial" : ""; }
 function hasNews(a) { return !!(a.panNews || a.boothNews || a.newerOnBooth || a.shareErr); }
+// An explicit category is the library's existing, persistent confirmation. A card stays
+// pending until each visible version has one. Undownloaded purchases aren't assets yet.
+function needsReview(a) {
+  return !a.virtual && !a.splitInto && (S.showHidden || !a.hidden) && !a.user.category;
+}
+function reviewState(a) {
+  if (a.virtual) return "";
+  return (a.group ? groupAll(a).some(needsReview) : needsReview(a)) ? "pending" : "done";
+}
 function matches(a, skip = "") {
   if (a.splitInto) return false; // a collection share: its products have cards of their own
   if (!S.showHidden && a.hidden) return false;
@@ -232,8 +240,11 @@ function matches(a, skip = "") {
     if (p === "missing" && !missingPurchase(a)) return false;
     if (p === "other" && (a.purchase || a.virtual)) return false;
   }
-  if (skip !== "cat" && S.cat !== "全部" && a.category !== S.cat) return false;
-  if (skip !== "style" && skip !== "cat" && S.style) {
+  // Counts for a parent include all its children, even when one child is selected.
+  // Keep 未下载 available as a way out of the review queue.
+  if (skip !== "review" && S.review !== "all" && !(skip === "purchase" && a.virtual) && reviewState(a) !== S.review) return false;
+  if (skip !== "review" && S.cat !== "全部" && a.category !== S.cat) return false;
+  if (skip !== "review" && skip !== "style" && S.style) {
     const st = a.styles || [];
     if (S.style === "__none" ? st.length : !st.includes(S.style)) return false;
   }
@@ -394,29 +405,37 @@ function renderSide() {
   const rcb = all.filter(a => matches(a, "recent"));
   const nNew = countUnits(rcb.filter(a => a.new)), nNews = countUnits(rcb.filter(hasNews)), nUpd = countUnits(rcb.filter(hasUpd));
   let h = libFiltered() ? `<button class="navitem sideclear" data-clearf>${ICON.x}<span>清除筛选</span></button>` : ""; // (at hand however far the list goes)
-  if (nNew || nNews || nUpd || S.recent) {
-    h += `<h3>动态</h3>` + (nNew || S.recent === "new" ? navItem("新增", nNew, S.recent === "new", `data-recent="new"`, "#3fd0a6") : "") + ltRecentNav(nUpd) +
-      (nNews || S.recent === "news" ? navItem("有变更", nNews, S.recent === "news", `data-recent="news"`, "#8aa2ff") : "");
+  const scope = all.filter(a => matches(a, "review"));
+  if (S.purchase !== "missing") {
+    const counts = tally(scope, a => [reviewState(a)]);
+    const row = (key, label, n, color) => navItem(label, n, S.review === key, `data-review="${key}" aria-pressed="${S.review === key}"`, color);
+    h += `<h3>整理状态</h3>` + row("all", "全部素材", countUnits(scope)) +
+      row("pending", "未整理", counts.pending || 0, "var(--warn)") + row("done", "已整理", counts.done || 0, "var(--ok)");
   }
-  const base = all.filter(a => matches(a, "cat"));
+  const base = S.review === "all" ? scope : scope.filter(a => reviewState(a) === S.review);
   const cc = tally(base, a => [a.category]);
   // folded: only 全部 and the category in use stay; under 衣服 only the style in use
-  h += `<h3>分类</h3><div class="navfold">` + foldRow(navItem("全部", countUnits(base), S.cat === "全部", `data-cat="全部"`), "cat", "分类");
-  for (const c of d.categories) if (cc[c]) {
+  const parent = S.review === "all" ? "" : `<span>${S.review === "pending" ? "未整理" : "已整理"}</span><span aria-hidden="true"> › </span>`;
+  h += `<h3>${parent}<span>分类</span></h3><div class="navfold">` + foldRow(navItem("全部", countUnits(base), S.cat === "全部", `data-cat="全部"`), "cat", "分类");
+  for (const c of d.categories) if (cc[c] || S.cat === c) {
     if (S.fold.cat && S.cat !== c) continue;
-    const row = navItem(c, cc[c], S.cat === c, `data-cat="${esc(c)}"`, CAT_COLOR[c]);
+    const row = navItem(c, cc[c] || 0, S.cat === c, `data-cat="${esc(c)}"`, CAT_COLOR[c]);
     if (c !== "衣服" || S.cat !== "衣服") { h += row; continue; }
     h += foldRow(row, "cloth", "风格标签");
     const sb = all.filter(a => matches(a, "style"));
     const sc = tally(sb, a => (a.styles || []).length ? a.styles : ["__none"]);
     let sub = "";
-    for (const st of styleList()) if (sc[st] && (!S.fold.cloth || S.style === st)) sub += `<button class="subitem${S.style === st ? " on" : ""}" data-style="${esc(st)}"><span>${esc(st)}</span><span class="n">${sc[st]}</span></button>`;
-    if (sc.__none && (!S.fold.cloth || S.style === "__none")) sub += `<button class="subitem none${S.style === "__none" ? " on" : ""}" data-style="__none"><span>无标签</span><span class="n">${sc.__none}</span></button>`;
+    for (const st of styleList()) if ((sc[st] && !S.fold.cloth) || S.style === st) sub += `<button class="subitem${S.style === st ? " on" : ""}" data-style="${esc(st)}"><span>${esc(st)}</span><span class="n">${sc[st] || 0}</span></button>`;
+    if ((sc.__none && !S.fold.cloth) || S.style === "__none") sub += `<button class="subitem none${S.style === "__none" ? " on" : ""}" data-style="__none"><span>无标签</span><span class="n">${sc.__none || 0}</span></button>`;
     if (!S.fold.cloth) sub += `<button class="subitem edit" id="btnStyles">编辑标签…</button>`;
     if (sub) h += `<div class="subnav">${sub}</div>`;
   }
   h += `</div>`;
 
+  if (nNew || nNews || nUpd || S.recent) {
+    h += `<h3>动态</h3>` + (nNew || S.recent === "new" ? navItem("新增", nNew, S.recent === "new", `data-recent="new"`, "#3fd0a6") : "") + ltRecentNav(nUpd) +
+      (nNews || S.recent === "news" ? navItem("有变更", nNews, S.recent === "news", `data-recent="news"`, "#8aa2ff") : "");
+  }
   const bc = tally(all.filter(a => matches(a, "bases")), a => a.bases || []);
   const bl = Object.keys(bc).sort((x, y) => bc[y] - bc[x]);
   if (bl.length) {
@@ -437,7 +456,7 @@ function renderSide() {
     : `<h3>Gumroad 已购</h3><div class="cta">${gum.waiting ? `<span class="muted small">请在打开的页面中登录…</span>` : `<button class="btn small" id="btnGumSync">登录并同步 Gumroad</button>`}</div>`;
   if (hasBought) {
     const local = nU(a => a.purchase && isLocal(a)), miss = nU(missingPurchase);
-    const other = nU(a => !a.purchase && !a.virtual), localAll = nU(a => !a.virtual), bought = nU(a => a.purchase);
+    const other = nU(a => !a.purchase && !a.virtual), localAll = nU(a => !a.virtual), bought = nU(a => a.purchase && (S.review === "all" || !a.virtual));
     h += navItem("全部本地", localAll, S.purchase === "all", `data-purchase="all"`) +
       navItem("已购已下载", local, S.purchase === "local", `data-purchase="local"`, "#ff5a6a") +
       navItem("已购未下载", miss, S.purchase === "missing", `data-purchase="missing"`, "#ffb547") +
@@ -515,6 +534,14 @@ function styleTags(a) {
   const st = a.styles || [];
   return st.length ? st.slice(0, 3).map(x => `<span class="stag">${esc(x)}</span>`).join("") : "";
 }
+function categoryLine(a) {
+  const label = `<i style="background:${CAT_COLOR[a.category] || "#8b8fa6"}"></i><span>${esc(a.category)}</span>`;
+  if (a.virtual) return `<span class="cat">${label}</span>`;
+  const action = reviewState(a) === "pending"
+    ? `<button class="confirmcat" data-act="review" title="按识别结果整理，不移动文件">确认分类</button>`
+    : `<span class="reviewed">已整理</span>`;
+  return `<div class="catline"><button class="cat" data-act="category" title="更改分类">${label}${ICON.edit}</button>${action}</div>`;
+}
 // a card standing for several downloads of one product
 function groupCardHTML(u) {
   const a = u.primary, ms = u.members;
@@ -536,7 +563,8 @@ function groupCardHTML(u) {
       <div class="title" data-i18n="text">${ms.some(m => m.new) ? `<span class="newtag">新</span>` : ""}${ltUpdTag(ms)}${esc(u.name)}</div>${zh}
       <div class="sub">${esc(shop || (a.booth && a.booth.name) || rootLabel(((a.locations || [])[0] || {}).root || ""))}</div>
       ${bases.length || (a.styles || []).length ? `<div class="bases">${bases.slice(0, 6).map(b => `<span class="base">${esc(b)}</span>`).join("")}${bases.length > 6 ? `<span class="base more">+${bases.length - 6}</span>` : ""}${styleTags(a)}</div>` : ""}
-      <div class="meta"><span class="cat"><i style="background:${CAT_COLOR[a.category] || "#8b8fa6"}"></i>${esc(a.category)}</span><span class="vcount">${ms.length} 个版本</span><span>${fmtSize(u.size)}</span>
+      ${categoryLine(a)}
+      <div class="meta"><span class="vcount">${ms.length} 个版本</span><span>${fmtSize(u.size)}</span>
         <span class="flags">${ms.some(hasNews) ? `<span class="flag upd" title="${esc(ms.filter(hasNews).map(newsTitle).join("\n"))}">${ICON.upd}</span>` : ""}${ms.some(hasShare) ? `<span class="flag pan" title="网盘">${ICON.cloud}</span>` : ""}${a.boothId ? `<span class="flag booth" title="Booth #${esc(a.boothId)}">${ICON.bag}</span>` : ""}</span></div>
     </div></article>`;
 }
@@ -568,24 +596,26 @@ function cardHTML(a) {
       <div class="title" data-i18n="text">${a.new ? `<span class="newtag">新</span>` : ""}${ltUpdTag(a)}${esc(a.name)}</div>${zh}
       <div class="sub">${esc(a.panOnly && !shop ? cloudText(a, "百度网盘") : subline)}</div>
       ${(a.bases || []).length || (a.styles || []).length ? `<div class="bases">${(a.bases || []).slice(0, 4).map(b => `<span class="base">${esc(b)}</span>`).join("")}${(a.bases || []).length > 4 ? `<span class="base more">+${a.bases.length - 4}</span>` : ""}${styleTags(a)}</div>` : ""}
-      <div class="meta"><span class="cat"><i style="background:${CAT_COLOR[a.category] || "#8b8fa6"}"></i>${esc(a.category)}</span>${a.psd ? `<span class="psdtag" title="仅 PSD">PSD</span>` : ""}${window.bundleTag ? bundleTag(a) : ""}${groupAll(a).length > 1 ? `<button class="vcount link" data-act="edit">共 ${groupAll(a).length} 个版本</button>` : ""}<span>${a.virtual ? "未下载" : a.panOnly && !a.size ? "—" : fmtSize(a.size)}</span>
+      ${categoryLine(a)}
+      <div class="meta">${a.psd ? `<span class="psdtag" title="仅 PSD">PSD</span>` : ""}${window.bundleTag ? bundleTag(a) : ""}${groupAll(a).length > 1 ? `<button class="vcount link" data-act="edit">共 ${groupAll(a).length} 个版本</button>` : ""}<span>${a.virtual ? "未下载" : a.panOnly && !a.size ? "—" : fmtSize(a.size)}</span>
         <span class="flags">${hasNews(a) ? `<span class="flag upd" title="${esc(newsTitle(a))}">${ICON.upd}</span>` : ""}${pan ? `<span class="flag pan" title="网盘">${ICON.cloud}</span>` : ""}${a.boothId ? `<span class="flag booth" title="${isGum(a) ? "Gumroad" : "Booth #" + esc(a.boothId)}">${ICON.bag}</span>` : ""}</span></div>
     </div></article>`;
 }
 
 // any filter of the library in use (the search included)
-function libFiltered() {
-  return !!(S.q || S.cat !== "全部" || S.style || S.recent || S.bases.size || S.usage !== "all" || S.share !== "all" || S.root !== "all" || S.purchase !== "all" || S.link !== "all");
+function libFiltered(skipReview = false) {
+  return !!(S.q || (!skipReview && S.review !== "all") || S.cat !== "全部" || S.style || S.recent || S.bases.size || S.usage !== "all" || S.share !== "all" || S.root !== "all" || S.purchase !== "all" || S.link !== "all");
 }
-function clearFilters() {
-  S.q = ""; $("#q").value = ""; S.cat = "全部"; S.style = ""; S.recent = ""; S.bases.clear(); S.usage = S.share = S.root = S.purchase = S.link = "all";
+function clearFilters({ recent = "", cat = "全部", base = "" } = {}) {
+  S.q = ""; $("#q").value = ""; S.review = "all"; S.cat = cat; S.style = ""; S.recent = recent; S.bases.clear(); S.usage = S.share = S.root = S.purchase = S.link = "all";
+  if (base) S.bases.add(base);
   renderSide(); renderGrid(); $(".main").scrollTop = 0;
 }
 
 function renderGrid() {
   const d = S.data; if (!d) return;
   const list = sorted(unitsOf((d.assets || []).filter(a => matches(a))));
-  const total = countUnits((d.assets || []).filter(a => (S.showHidden || !a.hidden) && !a.virtual));
+  const total = countUnits((d.assets || []).filter(a => !a.splitInto && (S.showHidden || !a.hidden) && !a.virtual));
   const filtered = libFiltered();
   let rb = `<b>${list.length}</b><span>个${S.purchase === "missing" || S.purchase === "bought" ? "商品" : "素材"}${filtered ? `（共 ${total} 个）` : ""}</span>`;
   if (S.q && !S.bulk) rb += qSenseHTML(S.q);
@@ -604,6 +634,8 @@ function renderGrid() {
       ? (scanning ? `<h2>正在扫描…</h2>`
         : `<h2>暂无素材</h2><button class="btn primary" id="emptySettings">打开设置</button>`)
       : S.purchase === "missing" && !(d.assets || []).some(missingPurchase) ? `<h2>已购商品均已下载</h2>`
+      : !libFiltered(true) && S.review === "pending" ? `<h2>没有待整理的素材</h2><button class="btn" data-review="done">查看已整理</button>`
+      : !libFiltered(true) && S.review === "done" ? `<h2>暂无已整理的素材</h2><button class="btn" data-review="pending">去确认分类</button>`
       : `<h2>未找到符合条件的素材</h2>${S.q ? qHelpHTML() : ""}`}</div>`);
     return;
   }
@@ -629,7 +661,7 @@ function gridPut(html) { GRID = null; $("#grid").innerHTML = html; }
 // A card's html is kept on its asset until the next load; not for cards that may carry a progress bar.
 function unitHTML(u) {
   const a = u.primary, many = u.members.length > 1;
-  const live = u.members.some(m => m.virtual || m.panOnly), sig = many ? u.members.map(m => m.key).join("\n") : "";
+  const live = u.members.some(m => m.virtual || m.panOnly), sig = reviewState(a) + (many ? u.members.map(m => m.key).join("\n") : "");
   if (!live && a._card && a._card.sig === sig) return a._card.html;
   const html = many ? groupCardHTML(u) : cardHTML(a);
   if (!live) a._card = { sig, html };
@@ -641,8 +673,10 @@ function unitHTML(u) {
 function bulkUnits() { return sorted(unitsOf((S.data.assets || []).filter(a => matches(a)))); }
 function bulkBarHTML(list) {
   const n = S.bulk.keys.size, dis = n ? "" : " disabled";
+  const canReview = n && list.some(u => S.bulk.keys.has(u.key) && u.all.some(needsReview));
   return `<span class="bulkbar"><span>已选</span><b>${n}</b><span>个</span>
     <button class="clear" id="bulkAll">全选当前 ${list.length} 个</button>${n ? `<button class="clear" id="bulkNone">取消选择</button>` : ""}
+    <button class="btn small" data-bulk="review" title="按识别结果整理，不移动文件"${canReview ? "" : " disabled"}>确认分类</button>
     <select id="bulkCat"${dis} title="将所选素材移至该分类"><option value="">移至分类…</option>${S.data.categories.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__auto">恢复自动分类</option></select>
     <button class="btn small" data-bulk="hide"${dis}>隐藏</button><button class="btn small" data-bulk="show"${dis}>取消隐藏</button>
     <button class="btn small" data-bulk="ignore"${dis} title="扫描时跳过所选素材的文件夹，可在设置中恢复">排除</button>
@@ -673,6 +707,44 @@ async function bulkApply(body, done) {
   if (!r.ok) { toast(r.err || "保存失败", 4000); return; }
   S.bulk.keys.clear(); S.bulk.last = null;
   toast(done(r)); await load();
+}
+
+// One request per category, not per file. Never replace a decision already made
+// for another version. Reload even on partial failure so a retry skips successes.
+let reviewing = false;
+async function confirmCategories(list, bulk) {
+  if (reviewing) return toast("正在保存…");
+  const pending = list.filter(needsReview);
+  if (!pending.length) return;
+  const byCat = new Map();
+  for (const a of pending) {
+    if (!S.data.categories.includes(a.category)) return toast("请先在详情中选择分类");
+    if (!byCat.has(a.category)) byCat.set(a.category, []);
+    byCat.get(a.category).push(a.key);
+  }
+  if (bulk || list.length > 1) {
+    const summary = [...byCat].map(([c, keys]) => `${I18N.t(c)} × ${keys.length}`).join("\n");
+    if (!confirm(`按各版本的识别结果确认分类？\n${summary}`)) return;
+  }
+  reviewing = true;
+  try {
+    let error = "";
+    try {
+      for (const [category, keys] of byCat) {
+        const r = await api("/api/user/bulk", { keys, category });
+        if (!r.ok) { error = r.err || "保存失败"; break; }
+      }
+    } catch (e) { error = e.message || "保存失败"; }
+    await load();
+    const retry = new Set(pending.filter(a => findAsset(a.key)?.user.category !== a.category).map(unitKey));
+    if (bulk && S.bulk === bulk) {
+      // Keep only unfinished cards selected, even after a partial save.
+      bulk.keys = retry; bulk.last = null;
+      if (S.view === "lib") bulkRefresh();
+    }
+    if (error || retry.size) return toast(error || "部分分类未保存，请重试", 4000);
+    toast(`已整理 ${countUnits(pending)} 个素材`);
+  } finally { reviewing = false; }
 }
 
 // 「删除卡片」 (details panel, 批量整理): a card whose files are gone goes at once; for files still on disk the player
@@ -2430,7 +2502,8 @@ function renderDrawer(key, keepScroll) {
     <div class="sec"><h4>素材信息</h4>
       <div class="field"><label>显示名称</label><input id="f_name" value="${esc(u.name || "")}" placeholder="${esc(a.autoName)}"></div>
       <div class="field"><label>中文译名</label><input id="f_nameZh" value="${esc(u.nameZh || "")}" placeholder="${esc(a.nameZh || "自动翻译")}"></div>
-      <div class="field"><label>分类</label><select id="f_cat"><option value="">${a.aiCategory ? `自动（${esc(a.autoCategory)}，AI 判断）` : `自动（${esc(a.autoCategory)}）`}</option>${d.categories.map(c => `<option${c === u.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label for="f_cat">分类</label><select id="f_cat"><option value="">${a.aiCategory ? `自动（${esc(a.autoCategory)}，AI 判断）` : `自动（${esc(a.autoCategory)}）`}</option>${d.categories.map(c => `<option${c === u.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      ${a.virtual ? "" : `<div class="field"><span></span><span class="hint">指定分类并保存后归入已整理，选回自动分类可退回未整理。</span></div>`}
       <div class="field"><label>适配素体</label><input id="f_bases" value="${esc((u.bases || a.bases || []).join(", "))}" placeholder="Plum, Chocolat"></div>
       ${u.bases ? `<div class="field"><span></span><span class="hint">${a.aiBases ? "AI 判断" : "自动识别"}：${esc((a.autoBases || []).join(", ") || "无")}</span></div>`
         : a.aiBases ? `<div class="field"><span></span><span class="hint">AI 按商品信息判断，可修改</span></div>` : ""}
@@ -4179,19 +4252,26 @@ document.addEventListener("click", async e => {
   if (ss) { setSecShow(ss.dataset.setsec); return; }
   const fb = t.closest(".side [data-fold]");
   if (fb) { S.fold[fb.dataset.fold] = !S.fold[fb.dataset.fold]; saveUI(); renderSide(); return; }
-  const side = t.closest(".side [data-cat], .side [data-usage], .side [data-share], .side [data-root], .side [data-base], .side [data-purchase], .side [data-style], .side [data-recent], .side [data-blink]");
+  const side = t.closest("[data-review], .side [data-cat], .side [data-usage], .side [data-share], .side [data-root], .side [data-base], .side [data-purchase], .side [data-style], .side [data-recent], .side [data-blink]");
   if (side) {
     const ds = side.dataset;
     if (S.web.open.lib) closeWeb();
     if (ds.recent !== undefined) S.recent = S.recent === ds.recent ? "" : ds.recent;
     // a second click on the one in use goes back up: a category to 全部, a style to its category
     const again = (cur, v) => cur === v ? "all" : v;
+    if (ds.review !== undefined) {
+      S.review = ds.review; S.cat = "全部"; S.style = "";
+      if (S.bulk) { S.bulk.keys.clear(); S.bulk.last = null; }
+    }
     if (ds.cat !== undefined) { S.style = ""; S.cat = S.cat === ds.cat ? "全部" : ds.cat; }
     if (ds.style !== undefined) S.style = S.style === ds.style ? "" : ds.style;
     if (ds.usage !== undefined) S.usage = again(S.usage, ds.usage);
     if (ds.share !== undefined) S.share = again(S.share, ds.share);
     if (ds.root !== undefined) S.root = again(S.root, ds.root);
-    if (ds.purchase !== undefined) S.purchase = again(S.purchase, ds.purchase);
+    if (ds.purchase !== undefined) {
+      S.purchase = again(S.purchase, ds.purchase);
+      if (S.purchase === "missing") S.review = "all";
+    }
     if (ds.blink !== undefined) S.link = again(S.link, ds.blink);
     if (ds.base !== undefined) { S.bases.has(ds.base) ? S.bases.delete(ds.base) : S.bases.add(ds.base); }
     renderSide(); renderGrid(); $(".main").scrollTop = 0; return;
@@ -4221,6 +4301,7 @@ document.addEventListener("click", async e => {
   const bk = t.closest("[data-bulk]");
   if (bk && S.bulk) {
     const n = S.bulk.keys.size, what = bk.dataset.bulk;
+    if (what === "review") return confirmCategories(bulkUnits().filter(u => S.bulk.keys.has(u.key)).flatMap(u => u.all), S.bulk);
     if (what === "hide") return bulkApply({ hidden: true }, () => `已隐藏 ${n} 个，可在左侧勾选「显示已隐藏」查看`);
     if (what === "show") return bulkApply({ hidden: false }, () => `已取消隐藏 ${n} 个`);
     if (what === "nobooth") return bulkApply({ noBooth: true }, () => `已将 ${n} 个标记为非 Booth 商品`);
@@ -4247,6 +4328,11 @@ document.addEventListener("click", async e => {
     const a = findAsset(card.dataset.key); if (!a) return;
     const act = t.closest("[data-act]");
     const what = act ? act.dataset.act : card.dataset.group ? "edit" : "open";
+    if (what === "review") return confirmCategories(groupAll(a));
+    if (what === "category") {
+      renderDrawer(a.key);
+      $("#f_cat").focus({ preventScroll: true }); $("#f_cat").scrollIntoView({ block: "center" }); return;
+    }
     if (what === "ocpick") { if (typeof oneclickToggle === "function") oneclickToggle(a); return; } // oneclick.js
     if (what === "open") { if (a.virtual || a.panOnly) renderDrawer(a.key); else { const l = (a.locations || [])[0]; if (l) openPath(l.path); } }
     else if (what === "dl") startDownload(a.boothId);
