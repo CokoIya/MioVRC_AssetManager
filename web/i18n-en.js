@@ -18,6 +18,10 @@
 //   Sentence case; no full stop on labels, buttons and one-line notices.
 I18N.add("en", {
   "exact": {
+    // --- 2.1.2 ---
+    "修复内置 AI 调用 UnitySkills 时反复弹出确认框的问题。查询组件、查看编辑器状态时不再误报删除或进入播放模式": "Fixed repeated confirmation prompts in AI chat. Reading components or checking the editor state no longer triggers warnings about deleting content or entering Play mode",
+    "UnitySkills 提供分组操作清单时，「始终允许」只对选中的具体操作生效。删除、保存场景和执行脚本等高风险操作仍需逐次确认": "When UnitySkills lists actions by group, “Always allow” applies only to the selected action. Deleting content, saving scenes and running scripts still require confirmation each time",
+    "AI 请求清单中不存在的动作时，会先提示 AI 修正。只读查询不再计入可撤销的修改次数": "The AI is prompted to correct actions missing from the action list before they run. Read-only queries no longer count as undoable changes",
     // --- 2.1.1 ---
     "关联 Booth 商品后，优先显示已缓存的候选图。后台忙时会排队获取原图，加载失败也会保留已有封面": "When linking a Booth item, the cached preview appears first. Full images are queued when busy. If loading fails, the existing cover stays in place",
     "修复部分分类子文件夹中的素材漏扫，以及多素体版本被误拆的问题。升级后请点击「重新扫描」": "Fixed missed assets in some category folders and incorrectly split avatar variants. Rescan after updating",
