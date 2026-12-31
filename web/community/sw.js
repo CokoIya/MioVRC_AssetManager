@@ -4,12 +4,14 @@
 // The service writes its build into VERSION as it serves this file, so every new build installs again:
 // - the page's own files are kept per build and answered from here first (a new build fetches them anew, then the
 //   old ones go);
-// - pictures (/pic/, and the pictures under /repo/) are kept in a cache of their own, the newest 400;
+// - pictures (/pic/, and the pictures under /repo/) are kept in a cache of their own, the newest 400; what is read with
+//   the account (a private message's picture) is not kept: whoever uses this browser next must not find it;
 // - nothing of /api/ is kept here (web.js keeps the last answers the page needs);
 // - a push from the service shows its notice; a click on one opens the page at what it is about.
 "use strict";
 const VERSION = "__MIOVRCA_WEB_VERSION__";
-const PAGE = "page-" + VERSION, PICS = "pics", PICS_MAX = 400;
+const PAGE = "page-" + VERSION, PICS = "pics-2", PICS_MAX = 400;
+const PICS_OLD = "pics"; // (the cache of earlier builds, which may hold private pictures: deleted)
 const DEV = VERSION.startsWith("__"); // (served as it is, without a build: the page's files always from the network)
 const SHELL = ["./", "boot.js", "app.css", "social.css", "web.css", "i18n.js", "theme.js", "adapter.js", "web.js", "nsfw.js", "social.js",
   "web-start.js", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "badge-72.png"];
@@ -18,13 +20,14 @@ self.addEventListener("install", e => {
   e.waitUntil((DEV ? Promise.resolve() : caches.open(PAGE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "no-cache" }))))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("page-") && k !== PAGE).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("page-") && k !== PAGE || k === PICS_OLD).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", e => {
   const r = e.request, url = new URL(r.url);
   if (r.method !== "GET" || url.origin !== self.location.origin) return;
+  if (r.headers.has("Authorization")) return; // (read with the account: from the network, and not kept)
   const path = url.pathname;
   if (path.startsWith("/api/") || path.startsWith("/admin") || path.startsWith("/p/") || path === "/sw.js" || path === "/privacy.html" ||
     path === "/booth" || path.startsWith("/booth/") || path.startsWith("/zh/") || path === "/sitemap.xml" || path === "/robots.txt") return; // (pages of their own: the policy, Booth 情报's pages)

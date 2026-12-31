@@ -35,12 +35,13 @@ setInterval(async () => {
 const SO = { nav: "home", q: "", base: "", sort: "latest", recipeOnly: false, videoOnly: false, basesMore: false, asset: null,
   st: null, lists: null, feed: null, com: null, me: null, page: null, work: null, wd: null, home: null, follows: {},
   posts: null, postTag: "", post: null, compose: null,
-  timeline: null, timelineTab: "for_you", drafts: {}, unread: {}, notices: null, noticeTab: "all", searchType: "top",
-  trends: null, worksPage: null, settings: null, dm: null, session: 0,
+  timeline: null, timelineTab: "for_you", drafts: {}, unsent: {}, setNotes: {}, unread: {}, notices: null, noticeTab: "all", searchType: "top",
+  trends: null, worksPage: null, settings: null, dm: null, dmDrafts: {}, session: 0,
   htab: "recommend", hfeed: null, revealed: new Set(), prefs: null, groups: null, group: null, themes: null, asks: null, askFilter: "all",
   busy: {}, err: {}, service: null, stats: null, serviceAt: 0, serviceLoad: null, device: null, report: null, offer: null };
 const SO_AVATAR = { w: 256, h: 256, max: 512 << 10 };
 const SO_POST_MAX = 1600;
+const SO_WORK_PICS = 9; // (socialapi.MaxWorkPictures)
 const SO_LANGS = [["zh", "中文"], ["ja", "日语"], ["en", "英语"], ["ko", "韩语"], ["other", "其他"]];
 const SO_VIDEO = { bilibili: "哔哩哔哩", youtube: "YouTube", x: "X", douyin: "抖音", xiaohongshu: "小红书", nicovideo: "niconico", tiktok: "TikTok" };
 const SO_KIND = { booth_shop: "Booth 店铺", booth_item: "Booth 商品", xianyu: "闲鱼", netdisk: "百度网盘", gumroad: "Gumroad", jinxxy: "Jinxxy",
@@ -259,6 +260,28 @@ function socialSearch(q) {
   else renderSocialMain();
 }
 let soSearchTimer;
+// While an input method composes in a field (compositionstart to compositionend) a redraw would take the field away, and
+// with it what is being typed. A draw of the part the field is in waits here and is done once, when the composition ends.
+const SOIME = { field: null, down: false, held: new Map() };
+// soHold: whether the draw of part (a selector) has to wait; draw is then called at the end
+function soHold(part, key, draw) {
+  const f = SOIME.field;
+  if (!f || f !== document.activeElement || !f.closest(part)) { SOIME.held.delete(key); return false; }
+  SOIME.held.set(key, draw);
+  return true;
+}
+function soHeldDraw() {
+  if (SOIME.down || SOIME.field && SOIME.field === document.activeElement) return;
+  const held = [...SOIME.held.values()]; SOIME.held.clear();
+  for (const draw of held) draw();
+}
+for (const k of ["compositionstart", "compositionupdate"]) document.addEventListener(k, e => { SOIME.field = e.target; }, true);
+// (a moment later: a browser may give the text's input event only after compositionend)
+document.addEventListener("compositionend", () => { SOIME.field = null; setTimeout(soHeldDraw); }, true);
+// (a press that ends the composition has to reach its button first; what the button does is drawn at once)
+document.addEventListener("pointerdown", () => { SOIME.down = true; }, true);
+for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, () => { SOIME.down = false; setTimeout(soHeldDraw); }, true);
+document.addEventListener("click", e => { if (e.target.closest?.("[data-so], [data-m]")) SOIME.field = null; }, true);
 function soDraw() { if (S.view === "social") { renderSocialSide(); renderSocialMain(); } }
 let soDotLast = 0;
 function soDot() {
@@ -382,8 +405,15 @@ function renderSocialSide() {
     <div class="soside"><button class="btn primary sxpublish" data-so="compose">${SO_TOOL.pen}<span>发帖</span></button><button class="btn sxnewwork" data-so="newwork">${SO_TOOL.work}<span>发布作品</span></button><button class="btn sxnewwork" data-so="ask">${SO_TOOL.ask}<span>求同款</span></button></div>
     ${SO.nav === "works" ? soBaseChips() : ""}<button class="sxaccount" data-so="${a ? "nav" : "account"}" data-nav="more">${account}</button>`);
 }
+// what is being typed into a field whose text is kept nowhere else (data-typed) stays when its page is drawn again
+function soTyped(el) {
+  const kept = [...el.querySelectorAll("[data-typed]")].filter(f => f.value !== f.defaultValue).map(f => [f.id, f.defaultValue, f.value]);
+  return () => { for (const [id, was, value] of kept) { const f = document.getElementById(id); if (f && el.contains(f) && f.defaultValue === was) f.value = value; } };
+}
 function renderSocialMain() {
-  const keep = focusMark($(".main"));
+  if (soHold("#grid", "main", () => { if (S.view === "social") renderSocialMain(); })) return;
+  const keep = focusMark($(".main")), typed = soTyped($("#grid"));
+  if (SO.page || SO.nav !== "more") { SO.setNotes = {}; SO.boothStatus = ""; }
   if (SO.page) soPageDraw();
   else if (SO.nav === "home") soTimelineDraw();
   else if (SO.nav === "explore") soExploreDraw();
@@ -400,7 +430,7 @@ function renderSocialMain() {
   else if (SO.nav === "notices") soNoticesDraw();
   else if (SO.nav === "more") soSettingsDraw();
   else if (SO.nav === "messages") soDMDraw();
-  keep(); soViewsWatch();
+  typed(); keep(); soViewsWatch();
   for (const t of document.querySelectorAll("#grid [data-composer] textarea")) if (t.value) soComposeGrow(t);
 }
 function soBar(count, what, extra) {
@@ -437,7 +467,7 @@ function soWorksDraw() {
   const title = SO.asset ? `<span class="soassettitle">${esc(`用到「${SO.asset.name}」的作品`)}</span><button class="btn small ghost" data-so="assetclear">返回</button>` : "";
   soBar(list.length, "个作品", title + soWorkControls(false));
   gridPut(soClosed(L) || (list.length ? `<div class="sogrid works">${list.map(soWorkCard).join("")}</div>`
-    : soEmpty((L.works || []).length ? "没有符合条件的作品" : "还没有作品", `<button class="btn primary" data-so="newwork">发布作品</button>`)) + (L.next ? `<button class="btn sxmore" data-so="worksnext">加载更多</button>` : ""));
+    : soEmpty((L.works || []).length ? "没有符合条件的作品" : "还没有作品", `<button class="btn primary" data-so="newwork">发布作品</button>`)) + (L.error ? `<p class="warnc">${esc(L.error)}</p><button class="btn" data-so="worksnext">重试</button>` : L.next ? `<button class="btn sxmore" data-so="worksnext">加载更多</button>` : ""));
 }
 function soCreatorCard(c) {
   const target = c.target || (c.id || ("gh:" + (c.github || c.login)));
@@ -558,11 +588,12 @@ function soHfDraw() {
   else if (!H.items.length && H.tab === "following") body = soEmpty("还没有关注任何人", `<button class="btn primary" data-so="htab" data-tab="recommend">去看看推荐</button>`);
   else if (!H.items.length) body = soEmpty("暂无内容");
   else {
-    const more = H.next ? `<div class="sohmore" id="so_home_more">${H.busy ? `<i class="spin"></i>` : ""}</div>` : "";
+    // (a page that did not come is asked for again only by 「重试」 below the cards, not by the end being in sight)
+    const more = H.next && !H.error ? `<div class="sohmore" id="so_home_more">${H.busy ? `<i class="spin"></i>` : ""}</div>` : "";
     const end = H.loaded && !H.next ? `<p class="sohend">没有更多了</p>` : "";
     body = `<div class="sohgrid">${H.items.map(soHfCard).join("")}</div>${more}${end}`;
   }
-  gridPut(`<div class="sowrap sohwrap">${soDiscoveryHTML()}${body}${H.error && H.items.length ? `<p class="warnc small">${esc(H.error)}</p>` : ""}</div>`);
+  gridPut(`<div class="sowrap sohwrap">${soDiscoveryHTML()}${body}${H.error && H.items.length ? `<p class="warnc small">${esc(H.error)}</p><button class="btn" data-so="homeretry">重试</button>` : ""}</div>`);
   soHfWatch();
 }
 async function soHfLike(btn) {
@@ -763,12 +794,13 @@ async function soFollow(target, on, btn) {
   toast(on ? "已关注" : "已取消关注");
   SO.feed = null;
   if (SO.nav === "feed" && !SO.page) soLoad("feed");
-  if ($("#modal")?.dataset.kind === "sopost") { soPostDraw(); return; }
+  // (a closed window keeps its kind: only an open one counts)
+  if ($("#modal.on")?.dataset.kind === "sopost") { soPostDraw(); soDraw(); return; }
   if (SO.offer && SO.offer.shops.some(s => !followHas(s.sub)) && (!SO.page || SO.page.data?.target !== target)) {
     await soProfile(/^u[0-9a-z]{12}$/.test(target) ? { id: target } : { github: target.replace(/^gh:/, "") }, false);
     return;
   }
-  if (SO.page) soProfile(SO.page.src);
+  if (SO.page) soProfile(SO.page.src); else soDraw(); // (the buttons of 推荐关注 and of the 创作者 cards)
 }
 
 // ---------- 我的主页 ----------
@@ -953,8 +985,12 @@ async function socialByAsset(id, name) {
   SO.sort = "latest"; SO.recipeOnly = SO.videoOnly = false;
   if ($("#q")) $("#q").value = "";
   closeModal(); if (S.view !== "social") setView("social"); soDraw();
+  await soAssetRead(current);
+}
+// soAssetRead: the works made with the Booth item of current, for as long as it is the list that is open
+async function soAssetRead(current) {
   let r;
-  try { r = await api("/api/community/asset", { booth_id: id }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+  try { r = await api("/api/community/asset", { booth_id: current.id }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
   if (SO.asset !== current) return;
   current.data = r; soDraw();
 }
@@ -1161,7 +1197,7 @@ function soWorkDraw() {
       <button class="btn small" data-so="credits">复制使用素材</button><button class="btn small" data-so="shareimage"${x.sharing ? " disabled" : ""}>保存分享图</button><label class="soshareqr"><input type="checkbox" id="so_share_qr"${soShareQROn() ? " checked" : ""}><span>附带二维码</span></label>
       ${w.recipe ? SO_WEB ? `<button class="btn small primary" data-so="webinapp" data-work="${esc(w.id)}">一键克隆</button>` : `<button class="btn small primary" data-so="wclone">一键克隆</button><button class="btn small" data-so="wclonebase">换素体克隆</button><button class="btn small" data-so="wrecipe">照着装</button>` : ""}
       ${r.canEdit ? `<button class="btn small" data-so="wedit">编辑</button><button class="btn small ghost" data-so="wremove">删除</button>` : `<button class="btn small ghost" data-so="report" data-kind="work" data-id="${esc(w.id)}" data-name="${esc(w.title)}">${SO_ICON.flag}<span>举报</span></button>`}</div>
-    ${r.original ? `<div class="soreference"><button class="linkbtn" data-so="work" data-id="${esc(r.original.id)}">${esc(`参考了「${r.original.title}」`)}</button>${soProfileBtn(r.original.authorId, r.original.author, r.original.nickname)}</div>` : r.originalMissing ? `<p class="muted soreference">参考的作品已删除</p>` : ""}
+    ${r.original ? `<div class="soreference"><button class="linkbtn" data-so="work" data-id="${esc(r.original.id)}">${esc(`参考了「${r.original.title}」`)}</button>${soProfileBtn(r.original.authorId, r.original.author, r.original.nickname)}</div>` : r.originalMissing ? `<p class="muted soreference">参考的作品无法查看</p>` : ""}
     ${w.desc ? `<div class="sobio" data-i18n="off">${esc(w.desc)}</div>` : ""}
     ${(r.assets || []).length ? `<h5 class="lmh">同款素材</h5>${SO_WEB ? "" : `<p class="soowned">${esc(`已拥有 ${own}/${matched.length}`)}</p><button class="btn small" data-so="wishmissing"${own === matched.length || x.wishing ? " disabled" : ""}>把缺的加入愿望单</button>`}<table class="atable"><tbody>${r.assets.map(row).join("")}</tbody></table>` : ""}
     ${(w.links || []).length ? `<h5 class="lmh">相关链接</h5>${socialLinksHTML(w.links)}` : ""}
@@ -1239,6 +1275,11 @@ async function soServiceAPI(path, body) {
   if (r.unavailable && SO.service) { SO.service.available = false; SO.stats = null; SO.serviceAt = 0; }
   return r;
 }
+function soImportNotice(r) {
+  const error = r.importError || "";
+  if (error && error !== SO.importError) toast(error, 6000);
+  SO.importError = error;
+}
 async function soServiceLoad(refresh) {
   if (SO.serviceLoad) return SO.serviceLoad;
   if (!refresh && SO.service && Date.now() - SO.serviceAt < 60000) return;
@@ -1246,8 +1287,10 @@ async function soServiceLoad(refresh) {
   SO.serviceLoad = (async () => {
     const previous = SO.service;
     const r = await soServiceAPI("service", { refresh: !!refresh });
+    if (r.ok) soImportNotice(r);
     SO.service = r.ok ? r : { available: false, account: null, err: r.err };
     SO.serviceAt = Date.now();
+    if (SO.service.account) soUnsentFor(SO.service.account.id);
     if (SO.service.account) try { localStorage.setItem("miovrca.signed", "1"); } catch (_) {} // (signed in before 注册 / 登录 came: 登录 opens first)
     if (previous && previous.account?.id !== SO.service.account?.id) {
       SO.feed = null; SO.me = null; SO.home = null; soSessionReset();
@@ -1518,8 +1561,10 @@ async function soOAuthUnlink(btn) {
 }
 // signed in (by email or by a QR code): the community starts over as this account
 async function soSignedIn(r) {
+  soImportNotice(r);
   if (!SO.service) SO.service = { available: true, account: null };
   try { localStorage.setItem("miovrca.signed", "1"); } catch (_) {} // (this device opens 登录 from now on)
+  soUnsentFor(r.account.id);
   SO.service.account = r.account; SO.serviceAt = 0; SO.feed = null; SO.me = null; SO.home = null; SO.lists = null; SO.posts = null; SO.timeline = null;
   soSessionReset();
   if (r.restored) toast("已取消注销", 5000);
@@ -1536,7 +1581,7 @@ async function soAccountLogout(btn) {
   if (!r.ok) { btn.disabled = false; soServiceError(r); return; }
   if (SO_WEB) soPushSub().then(sub => sub?.unsubscribe()).catch(() => {}); // (the service ended it with the session)
   SO.service.account = null; SO.service.unread = 0; SO.device = null; SO.stats = null; SO.feed = null; SO.me = null; SO.home = null; SO.lists = null; SO.posts = null; SO.post = null;
-  soSessionReset(); SO.drafts = {}; SO.compose = null;
+  soSessionReset(); SO.drafts = {}; SO.unsent = {}; SO.compose = null;
   soDraw(); soDot();
   if (SO.nav === "home") soTimelineLoad();
 }
@@ -1593,11 +1638,22 @@ async function soStaffBan(a) {
   toast("已封禁");
   if (SO.page) soProfile(SO.page.src, true);
 }
-// a post hidden or deleted by a moderator leaves every list in sight
+// a post deleted by its author, or hidden or deleted by a moderator, leaves every list in sight; the posts that stay (the
+// one it answered, its replies, those that quote it) show it as the service would on the next reading
 function soPostGone(id) {
+  const all = new Set(), add = x => { if (x && !all.has(x)) { all.add(x); add(x.quote); } };
+  for (const list of [...soPostLists(), SO.timeline?.newer?.map(it => it.post)]) for (const x of list || []) add(x);
+  const parent = [...all].find(x => x.id === id)?.reply_to;
+  for (const x of all) {
+    if (x.id === id) x.deleted = true;
+    if (parent && x.id === parent && x.replies > 0) x.replies--;
+    if (x.reply_to === id) x.parent_deleted = true;
+    if (x.quote?.id === id) { x.quote = null; x.quote_unavailable = true; }
+  }
   const keep = list => Array.isArray(list) ? list.filter(x => x?.id !== id && x?.post?.id !== id) : list;
-  if (SO.timeline) SO.timeline.items = keep(SO.timeline.items);
-  for (const holder of [SO.posts, SO.asks, SO.page?.posts, SO.group?.posts]) if (holder?.items) holder.items = keep(holder.items);
+  if (SO.timeline) { SO.timeline.items = keep(SO.timeline.items); SO.timeline.newer = keep(SO.timeline.newer); }
+  for (const holder of [SO.posts, SO.asks, SO.hfeed, SO.page?.posts, SO.group?.posts]) if (holder?.items) holder.items = keep(holder.items);
+  if (SO.group?.data?.pinned?.id === id) SO.group.data.pinned = null;
   if (SO.post?.data?.replies) SO.post.data.replies = keep(SO.post.data.replies);
   if (SO.post?.id === id) { closeModal(); SO.post = null; } else if (SO.post?.data?.ok && $("#modal")?.dataset.kind === "sopost") soPostDraw();
   soDraw();
@@ -1617,9 +1673,12 @@ function soPostFlag(id, key, value) {
 SO.trans = new Map();
 const SO_LANG_FROM = { zh: "翻译自中文", en: "翻译自英语", ja: "翻译自日语", ko: "翻译自韩语", other: "翻译自其他语言" };
 const SO_TRANS_BY = { deepl: "DeepL", microsoft: "Microsoft", mymemory: "MyMemory", ai: "AI" };
-const SO_AI_PROVIDERS = [["openai", "OpenAI", "gpt-4o-mini"], ["deepseek", "DeepSeek", "deepseek-chat"], ["anthropic", "Claude", "claude-haiku-5-5"],
-  ["gemini", "Gemini", "gemini-2.0-flash"], ["openrouter", "OpenRouter", "openai/gpt-4o-mini"], ["siliconflow", "硅基流动", "Qwen/Qwen2.5-7B-Instruct"],
-  ["dashscope", "阿里云百炼", "qwen-plus"], ["moonshot", "Moonshot", "moonshot-v1-8k"]];
+const SO_AI_PROVIDERS = [["openai", "OpenAI", "gpt-6-luna"], ["deepseek", "DeepSeek", "deepseek-flash"], ["anthropic", "Claude", "claude-haiku-5-5"],
+  ["gemini", "Gemini", "gemini-3.6-flash"], ["openrouter", "OpenRouter", "openai/gpt-6-luna"], ["siliconflow", "硅基流动", "Qwen/Qwen2.5-7B-Instruct"],
+  ["dashscope", "阿里云百炼", "qwen-plus"], ["moonshot", "Moonshot", "kimi-k3.2-flash"]];
+// what stood there before and its services have retired (the last on 2027-01-14): kept in the browser, it gives way to the
+// model there now (community/adapter.js as well)
+const SO_AI_RETIRED = ["deepseek-chat", "gemini-2.0-flash", "moonshot-v1-8k", "gpt-4o-mini", "openai/gpt-4o-mini"];
 // the language a text is written in, by its letters (what the service decides by too): "" when nothing is left once
 // links, @handles and #tags are taken out
 function soTextLang(text) {
@@ -1634,8 +1693,11 @@ function soTextLang(text) {
 }
 function soUILang() { return I18N.lang === "en" || I18N.lang === "ja" ? I18N.lang : "zh"; }
 function soTransSettings() {
-  try { return Object.assign({ mode: "free", provider: "deepseek", model: "", key: "" }, JSON.parse(localStorage.getItem("so-translate") || "{}")); }
-  catch (_) { return { mode: "free", provider: "deepseek", model: "", key: "" }; }
+  try {
+    const v = Object.assign({ mode: "free", provider: "deepseek", model: "", key: "" }, JSON.parse(localStorage.getItem("so-translate") || "{}"));
+    if (SO_AI_RETIRED.includes(v.model)) v.model = "";
+    return v;
+  } catch (_) { return { mode: "free", provider: "deepseek", model: "", key: "" }; }
 }
 function soTransSave(v) { try { localStorage.setItem("so-translate", JSON.stringify(v)); } catch (_) {} }
 function soTranslateHTML(p) {
@@ -1668,8 +1730,8 @@ function soTransSetHTML() {
   let more = "";
   if (ai && SO_WEB) more = `<div class="sxtransai soform">
       <div class="row"><label for="so_trans_provider">服务商</label><select id="so_trans_provider">${SO_AI_PROVIDERS.map(([k, n]) => `<option value="${k}"${k === prov[0] ? " selected" : ""} data-i18n="off">${esc(n)}</option>`).join("")}</select></div>
-      <div class="row"><label for="so_trans_model">模型</label><input id="so_trans_model" maxlength="100" autocomplete="off" spellcheck="false" value="${esc(v.model || prov[2])}"></div>
-      <div class="row"><label for="so_trans_key">API Key</label><input id="so_trans_key" type="password" maxlength="300" autocomplete="off" spellcheck="false" value="${esc(v.key || "")}"></div>
+      <div class="row"><label for="so_trans_model">模型</label><input id="so_trans_model" data-typed maxlength="100" autocomplete="off" spellcheck="false" value="${esc(v.model || prov[2])}"></div>
+      <div class="row"><label for="so_trans_key">API Key</label><input id="so_trans_key" data-typed type="password" maxlength="300" autocomplete="off" spellcheck="false" value="${esc(v.key || "")}"></div>
       <p class="small muted">API Key 只保存在此浏览器中，翻译时经由 MioVRCA 服务器转发，不会被保存。AI 翻译失败时改用免费翻译。</p></div>`;
   else if (ai) more = `<div class="sxtransai"><p class="small muted">使用「AI 服务」中的设置。AI 翻译失败时改用免费翻译。</p><button class="btn small" data-so="transai">AI 服务</button></div>`;
   return `<section class="sxset">${soSetHead("globe", "帖子翻译")}${soSetRow("翻译服务", "", mode)}${more}</section>`;
@@ -1713,7 +1775,7 @@ function soPushHTML() {
   return `${soSwitchRow("sx_push", "推送通知", on && support === "ok", "", support !== "ok" || !SO.push)}
     ${note ? `<p class="sxsetnote">${note}</p>` : ""}
     <div id="sx_push_kinds"${on && support === "ok" ? "" : " hidden"}>${SO_PUSH_KINDS.map(([k, t]) => soSwitchRow("sx_push_" + k, t, kinds.includes(k))).join("")}</div>
-    <p class="sxsetstatus" id="sx_push_status" role="status"></p>`;
+    ${soSetNoteHTML("sx_push_status")}`;
 }
 // what this browser has: a subscription and the permission (the switch waits for it)
 async function soPushLoad() {
@@ -1723,13 +1785,11 @@ async function soPushLoad() {
   return sub;
 }
 async function soPushSwitch(box) {
-  const status = $("#sx_push_status");
-  box.disabled = true; status.textContent = "";
-  const ok = box.checked ? await soPushOn() : await soPushOff();
-  box.disabled = false;
-  if (!ok.ok) { box.checked = !box.checked; status.textContent = ok.err; return; }
-  SO.push = { on: box.checked };
-  $("#sx_push_kinds").hidden = !box.checked;
+  const on = box.checked;
+  box.disabled = true; soSetNote("sx_push_status", "");
+  const ok = on ? await soPushOn() : await soPushOff();
+  if (ok.ok) SO.push = { on }; else soSetNote("sx_push_status", esc(ok.err || "操作失败"));
+  if (SO.nav === "more" && !SO.page) soDraw();
 }
 // on: the permission first (asked while the click lasts), then the browser's subscription, then the service
 async function soPushOn() {
@@ -1758,7 +1818,7 @@ async function soPushKindsSave() {
   try { localStorage.setItem("miovrca.web.pushkinds", JSON.stringify(kinds)); } catch (e) {}
   const sub = await soPushSub(); if (!sub) return;
   const r = await soPushSend(sub);
-  const status = $("#sx_push_status"); if (status) status.textContent = r.ok ? "已保存" : r.err;
+  soSetNote("sx_push_status", r.ok ? "已保存" : esc(r.err || "操作失败"));
 }
 // on each start, signed in with a subscription: the service gets it again (a new endpoint, the language)
 async function soPushSync() {
@@ -1777,9 +1837,10 @@ function soPushOffer() {
 // A QR code signs a device in to the account another of the player's devices is signed in to, and the signed-in one
 // always approves (internal/socialsrv qr.go):
 // - login: this device is not signed in and shows the code beside the email form; a signed-in phone scans it
-//   (扫一扫, or its camera opening the page at #/qr/<id>) and approves there;
-// - handoff: this device is signed in and shows the code (设置 →「在手机上登录」); a phone scans it, then this device
-//   approves it.
+//   (扫一扫, or its camera opening the page at #/qr/<id>) and approves there. The phone then shows four digits that
+//   are typed here: anybody can send a player the code of a device of their own;
+// - handoff: this device is signed in and shows the code (设置 →「在手机上登录」); a phone scans it, says that it wants
+//   this account, and this device approves it.
 // A code lasts two minutes; the page asks every two seconds what became of it.
 const SOQR = { id: "", kind: "", timer: 0, box: null, url: "", state: "" };
 function soCanScan() { return SO_WEB && !!navigator.mediaDevices?.getUserMedia && matchMedia("(pointer: coarse)").matches; }
@@ -1830,9 +1891,32 @@ async function soQRPoll(id, box) {
   if (r.state === "denied") { SOQR.id = ""; return soQRDraw(box, "denied"); }
   if (SOQR.kind === "handoff" && r.state === "scanned") return soQRAsk(id, box, r);
   if (r.state === "approved" && SOQR.kind === "handoff") { SOQR.id = ""; return soQRDone(box); }
-  if (r.state !== SOQR.state) soQRDraw(box, r.state === "scanned" ? "scanned" : "waiting");
+  if (r.state !== SOQR.state) { if (r.state === "number") soQRNumber(id, box); else soQRDraw(box, r.state === "scanned" ? "scanned" : "waiting"); }
   SOQR.timer = setTimeout(() => soQRPoll(id, box), 2000);
 }
+// login: the phone agreed and shows a number
+function soQRNumber(id, box) {
+  SOQR.state = "number";
+  put(box, `<div class="soqrask"><span class="soqrdevice"><span class="soi" data-i="phone" aria-hidden="true">${SO_UI.phone}</span></span>
+    <label for="so_qr_number">输入手机上显示的数字</label><input id="so_qr_number" class="soqrnum" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="so_qr_number_error">
+    <button class="btn primary soaccbig" data-so="qrnumber" data-id="${esc(id)}">登录</button><p class="warnc small" id="so_qr_number_error" role="status"></p></div>`);
+  $("#so_qr_number").focus();
+}
+async function soQRNumberSend(btn) {
+  const id = btn.dataset.id, input = $("#so_qr_number"), error = $("#so_qr_number_error"), box = btn.closest(".soqrside");
+  const number = input.value.trim();
+  if (!/^[0-9]{4}$/.test(number)) { error.textContent = "请输入 4 位数字"; input.focus(); return; }
+  btn.disabled = true; error.textContent = "";
+  const r = await soServiceAPI("qr/number", { id, number });
+  if (r.ok && r.account) { SOQR.id = ""; if (box.isConnected) soQRDraw(box, "approved"); return soSignedIn(r); }
+  if (SOQR.id !== id || !btn.isConnected) return;
+  btn.disabled = false;
+  if (r.code === "qr_expired") { SOQR.id = ""; return soQRDraw(box, "expired"); }
+  error.textContent = r.err || "操作失败"; input.select();
+}
+document.addEventListener("keydown", e => {
+  if (e.target.id === "so_qr_number" && e.key === "Enter" && !e.isComposing) { e.preventDefault(); $('#modal [data-so="qrnumber"]:not(:disabled)')?.click(); }
+});
 // handoff: a phone scanned this device's code; it signs in once this device says so
 function soQRAsk(id, box, r) {
   SOQR.state = "ask";
@@ -1849,6 +1933,8 @@ async function soQRAnswer(btn, ok) {
   const r = await soServiceAPI("qr/approve", { id, ok });
   if (!r.ok) { btn.disabled = false; return toast(r.err, 4000); }
   if (box?.id === "so_qr_handoff") { SOQR.id = ""; if (ok) soQRDone(box); else soQRDraw(box, "denied"); return; }
+  if (r.number && box) return put(box, `<div class="soqrask"><b>${esc(`在 ${btn.dataset.device} 上输入`)}</b><p class="soqrnum" data-i18n="off">${esc(r.number)}</p>
+    <p class="small">不要把这个数字告诉别人</p><div class="soqrbtns"><button class="btn primary" data-m="close">完成</button></div></div>`);
   closeModal(); toast(ok ? "已登录" : "已取消");
 }
 // 设置 →「在手机上登录」: this account's code for a phone
@@ -1865,22 +1951,37 @@ async function soQROpen(id) {
   const m = $("#modal"); m.dataset.kind = "sxqr";
   m.innerHTML = `<div class="mhead">扫码登录</div><div class="mbody soqrscanned"><span class="spin"></span></div>`;
   showModal();
-  const r = await soServiceAPI("qr/scan", { id });
+  const [r] = await Promise.all([soServiceAPI("qr/scan", { id }), soServiceLoad()]); // (a page just opened: whose account this device has)
   const box = $("#modal .soqrscanned"); if (!box) return;
   if (!r.ok) {
     if (r.code === "unauthorized" || r.accountInvalid) return put(box, `<div class="soqrask"><span class="soqrdevice"><span class="soi" data-i="login" aria-hidden="true">${SO_UI.login}</span></span><b>请先登录，再扫码</b>
       <div class="soqrbtns"><button class="btn primary" data-so="qrsignin" data-id="${esc(id)}">登录</button></div></div>`);
     return put(box, `<div class="soqrask"><span class="soqrdevice"><span class="soi" data-i="x" aria-hidden="true">${SO_UI.x}</span></span><b>${esc(r.err)}</b></div>`);
   }
+  const a = SO.service?.account;
   if (r.kind === "login") {
-    const a = SO.service?.account;
+    const device = r.device || "电脑";
     return put(box, `<div class="soqrask"><span class="soqrdevice"><span class="soi" data-i="login" aria-hidden="true">${SO_UI.login}</span></span>
-      <b>在 ${esc(r.device || "电脑")} 上登录？</b>${a ? `<p class="soqrwho">${soAv(SO.service.accountPic, a.nickname, "xs")}<span data-i18n="off">${esc(a.nickname)} @${esc(a.handle)}</span></p>` : ""}
-      <div class="soqrbtns"><button class="btn" data-so="qrdeny" data-id="${esc(id)}">取消</button><button class="btn primary" data-so="qrapprove" data-id="${esc(id)}">登录</button></div></div>`);
+      <b>在 ${esc(device)} 上登录？</b>${a ? `<p class="soqrwho">${soAv(SO.service.accountPic, a.nickname, "xs")}<span data-i18n="off">${esc(a.nickname)} @${esc(a.handle)}</span></p>` : ""}
+      <p class="small">登录后，对方的设备将可以完全使用你的账号。如果不是你自己要登录，请取消。</p>
+      <div class="soqrbtns"><button class="btn" data-so="qrdeny" data-id="${esc(id)}">取消</button><button class="btn primary" data-so="qrapprove" data-id="${esc(id)}" data-device="${esc(device)}">登录</button></div></div>`);
   }
+  // handoff: whose account it is comes first. A link to somebody else's code would otherwise put this device into
+  // their account, and what is written there from then on is theirs.
+  const p = r.person || {}, who = soQRWho(r);
+  put(box, `<div class="soqrask"><span class="soqrdevice"><span class="soi" data-i="login" aria-hidden="true">${SO_UI.login}</span></span><b>登录这个账号？</b>${who}
+    ${a && a.id !== p.id ? `<p class="small">${esc(`这台设备上现在的账号 @${a.handle} 会退出登录。`)}</p>` : ""}
+    <div class="soqrbtns"><button class="btn" data-m="close">取消</button><button class="btn primary" data-so="qrtake" data-id="${esc(id)}">登录</button></div></div>`);
+  SOQR.who = who;
+}
+function soQRWho(r) {
   const p = r.person || {};
-  put(box, `<div class="soqrask"><span class="soqrdevice"><span class="spin"></span></span><b>请在电脑上确认</b>
-    <p class="soqrwho">${soAv(r.personPic, p.nickname, "xs")}<span data-i18n="off">${esc(p.nickname || "")} @${esc(p.handle || "")}</span></p></div>`);
+  return `<p class="soqrwho">${soAv(r.personPic, p.nickname, "xs")}<span data-i18n="off">${esc(p.nickname || "")} @${esc(p.handle || "")}</span></p>`;
+}
+// handoff, after 登录 on the phone: this device waits for the one that showed the code
+function soQRTake(id) {
+  const box = $("#modal .soqrscanned"); if (!box) return;
+  put(box, `<div class="soqrask"><span class="soqrdevice"><span class="spin"></span></span><b>请在电脑上确认</b>${SOQR.who || ""}</div>`);
   SOQR.kind = "take"; SOQR.id = id; SOQR.box = box;
   const wait = async () => {
     if (SOQR.id !== id || !box.isConnected) return;
@@ -1963,7 +2064,7 @@ async function soAccountDeleteGo(btn) {
   closeModal();
   if (SO_WEB) soPushSub().then(sub => sub?.unsubscribe()).catch(() => {});
   SO.service.account = null; SO.service.unread = 0; SO.device = null; SO.stats = null; SO.feed = null; SO.me = null; SO.home = null; SO.posts = null; SO.post = null;
-  soSessionReset(); SO.drafts = {}; SO.compose = null;
+  soSessionReset(); SO.drafts = {}; SO.unsent = {}; SO.compose = null;
   toast("账号已注销，7 天内重新登录可取消", 5000);
   await soServiceLoad(true); soLoad("me", true);
 }
@@ -1971,13 +2072,14 @@ async function soAccountDeleteGo(btn) {
 async function soAccountExport(btn) {
   const dir = SO_WEB ? "" : await pickInto("选择导出位置");
   if (!dir && !SO_WEB) return;
-  const status = $("#sx_export_status");
-  btn.disabled = true;
-  if (status) status.textContent = "正在导出…";
-  const r = await soServiceAPI("account/export", { folder: dir });
-  btn.disabled = false;
-  if (!r.ok) { if (status) status.textContent = r.err || "操作失败"; if (r.accountInvalid) soServiceError(r); return; }
-  if (status) put(status, r.path ? `<span>已导出：</span><span data-i18n="off">${esc(r.path)}</span>` : `<span>已导出</span>`);
+  SO.busy.export = btn.disabled = true;
+  soSetNote("sx_export_status", "正在导出…");
+  const session = SO.session, r = await soServiceAPI("account/export", { folder: dir });
+  SO.busy.export = false;
+  const again = $('[data-so="accountexport"]'); if (again) again.disabled = false; // (the page may have been drawn again)
+  if (session !== SO.session && !r.accountInvalid) return; // (another account is signed in by now)
+  if (!r.ok) { soSetNote("sx_export_status", esc(r.err || "操作失败")); if (r.accountInvalid) soServiceError(r); return; }
+  soSetNote("sx_export_status", r.path ? `<span>已导出：</span><span data-i18n="off">${esc(r.path)}</span>` : `<span>已导出</span>`);
   toast("已导出");
 }
 // Booth 店铺认证: the service gives a code, the shop's owner puts it into the shop's profile, the service reads it there
@@ -1988,7 +2090,7 @@ function soBoothHTML() {
   const s = r.booth || {}, shop = s.pending || s.shop || "";
   return `${s.shop ? `<div class="btnrow"><span class="sxboothshop"><span data-i18n="off">${esc(s.name || s.shop)}</span>${soVerified(s.shop)}</span><button class="btn small" data-so="url" data-href="${esc(`https://${s.shop}.booth.pm/`)}"><span data-i18n="off">${esc(s.shop)}.booth.pm</span></button><button class="btn small ghost" data-so="boothunbind">解除绑定</button></div>` : ""}
     ${s.pending ? `<div class="btnrow" title="${esc(`将验证码填入「${s.pending}.booth.pm」的店铺简介，然后点击「检查」`)}"><code class="sxboothcode" data-i18n="off">${esc(s.code)}</code><button class="btn small" data-so="boothcopy">复制</button><button class="btn small primary" data-so="boothcheck">检查</button></div>` : ""}
-    <label for="sx_booth_shop">店铺地址</label><div class="btnrow"><input id="sx_booth_shop" data-i18n="off" placeholder="https://xxx.booth.pm/" value="${esc(shop ? `https://${shop}.booth.pm/` : "")}"><button class="btn small" data-so="boothstart">获取验证码</button></div>
+    <label for="sx_booth_shop">店铺地址</label><div class="btnrow"><input id="sx_booth_shop" data-typed data-i18n="off" placeholder="https://xxx.booth.pm/" value="${esc(shop ? `https://${shop}.booth.pm/` : "")}"><button class="btn small" data-so="boothstart">获取验证码</button></div>
     <p class="warnc small" id="sx_booth_status" role="status">${esc(SO.boothStatus || "")}</p>`;
 }
 function soBoothDraw() { const el = $("#sx_booth"); if (el) put(el, soBoothHTML()); }
@@ -2165,7 +2267,7 @@ async function socialNewWork(init) {
   init = init || {};
   SO.wd = { id: "", title: init.title || "", desc: init.desc || "", video: init.video || "", base: init.base || "", based_on: init.based_on || "",
     assets: (init.assets || []).map(a => ({ ...a })), links: [], recipe: "", rights: false, vkind: "",
-    pictures: [], existing: [], replacing: false, busy: false };
+    pictures: [], repo: false, cover: "", busy: false };
   if (!SO.lists) await soLoad("lists");
   if (init.coverBlob) {
     try { const check = nsfwCheck(init.coverBlob), p = await soPostPicture(init.coverBlob); p.flagged = !!(await check)?.flagged; SO.wd.pictures.push(p); } catch (e) { toast(e.message, 5000); }
@@ -2177,11 +2279,14 @@ async function soWorkEditOpen() {
   const r = SO.work && SO.work.data; if (!r || !r.work) return;
   const w = r.work;
   if (!SO.lists) await soLoad("lists");
-  const existing = (r.picList || []).map((url, i) => ({ id: (w.pictures || [])[i] || "", url }));
+  // pictures: what the form shows and the work gets, in this order: the ones it has by their id, new ones with their data.
+  // A work from the repository that never got pictures here has only its cover, which stays until pictures are added.
+  const pictures = (r.picList || []).map((url, i) => ({ id: (w.pictures || [])[i] || "", url })).filter(p => p.id);
+  const repo = w.source !== "service" && !pictures.length;
   SO.wd = { id: w.id, title: w.title, desc: w.desc || "", video: w.video || "", base: w.base || "", based_on: w.based_on || "",
     assets: (w.assets || []).map(a => Object.assign({}, a)), links: (w.links || []).map(l => Object.assign({}, l)),
     recipe: "", recipeCode: w.recipe || "", rights: !!w.rights_ok, vkind: r.videoKind || "",
-    pictures: [], existing, replacing: false, busy: false };
+    pictures, repo, cover: repo ? r.pic || "" : "", busy: false };
   soWorkEdit();
 }
 function soWdRead() {
@@ -2194,14 +2299,17 @@ function soWdRead() {
 }
 function soWorkPictures() {
   const d = SO.wd;
-  const pics = d.replacing ? d.pictures : (d.pictures.length ? d.pictures : d.existing.map(p => ({ id: p.id, url: p.url, old: true })));
-  return `<div class="sopicpick sxworkpicgrid">${pics.map((p, i) => `<span class="sopic${i === 0 ? " cover" : ""}"><img src="${esc(p.url)}" alt="">
-      ${i === 0 ? `<span class="tag ok">封面</span>` : ""}<button class="wb" data-so="picdel" data-i="${i}" title="移除" aria-label="移除">${ICON.x}</button></span>`).join("")}${pics.length < 9 ? `<button class="sxpicadd" data-so="picpick" aria-label="选择图片">${SO_TOOL.picture}<span>${pics.length ? "添加图片" : "选择图片…"}</span></button>` : ""}</div>
-    ${pics.some(p => p.flagged) ? `<p class="small sxsensnote" role="status">图片可能含敏感内容，将由管理员复核</p>` : ""}`;
+  const pics = d.pictures, cover = pics.length ? "" : d.cover;
+  return `<div class="sopicpick sxworkpicgrid">${cover ? `<span class="sopic cover"><img src="${esc(cover)}" alt=""><span class="tag ok">封面</span></span>` : ""}${pics.map((p, i) => `<span class="sopic${i === 0 ? " cover" : ""}"><img src="${esc(p.url)}" alt="">
+      ${i === 0 ? `<span class="tag ok">封面</span>` : ""}<button class="wb" data-so="picdel" data-i="${i}" title="移除" aria-label="移除">${ICON.x}</button></span>`).join("")}${pics.length < SO_WORK_PICS ? `<button class="sxpicadd" data-so="picpick" aria-label="选择图片">${SO_TOOL.picture}<span>${pics.length || cover ? "添加图片" : "选择图片…"}</span></button>` : ""}</div>
+    ${cover ? `<p class="muted small">添加图片后，将替换原有封面</p>` : ""}${pics.some(p => p.flagged) ? `<p class="small sxsensnote" role="status">图片可能含敏感内容，将由管理员复核</p>` : ""}`;
 }
 function soWorkEdit() {
   const d = SO.wd, m = $("#modal");
-  if (typeof RCP !== "undefined" && RCP.list === null && typeof recipeLoad === "function") recipeLoad().then(() => { if (m.dataset.kind === "sowedit") { soWdRead(); soWorkEdit(); } });
+  if (typeof RCP !== "undefined" && RCP.list === null && typeof recipeLoad === "function") {
+    const again = () => { if (m.dataset.kind === "sowedit") { soWdRead(); soWorkEdit(); } };
+    recipeLoad().then(() => { if (!soHold("#modal", "workedit", again)) again(); });
+  }
   const recipes = (typeof RCP !== "undefined" && RCP.list) || [];
   const net = d.links.some(l => l.kind === "netdisk" || /pan\.baidu\.com|yun\.baidu\.com/i.test(l.url));
   m.dataset.kind = "sowedit";
@@ -2283,12 +2391,12 @@ async function soAssetsFromRecipe() {
 async function soWorkSend(btn) {
   const d = soWdRead();
   if (!d.title.trim()) { toast("请填写标题"); $("#sw_title").focus(); return; }
-  if (!d.id && !d.pictures.length) { toast("请选择作品图片"); return; }
+  if (!d.pictures.length && !d.repo) { toast(d.id ? "请至少保留一张图片" : "请选择作品图片"); return; }
   const req = { title: d.title.trim(), desc: d.desc.trim(), video: d.video, base: d.base, assets: d.assets.filter(a => a.name),
     links: d.links.filter(l => l.url).map(l => ({ url: l.url, label: l.label })), rights_ok: d.rights, based_on: d.based_on };
   if (d.recipe && d.recipe !== "-") { const c = await api("/api/recipe/code", { id: d.recipe }); if (!c.ok) { toast(c.err || "无法读取该方案", 4000); return; } req.recipe = c.code; }
   else if (!d.recipe && d.recipeCode) req.recipe = d.recipeCode;
-  const pictures = d.replacing ? d.pictures.map(p => p.b64) : d.pictures.map(p => p.b64);
+  const shown = d.pictures.slice(), pictures = shown.map(p => p.id || p.sent || p.b64);
   btn.disabled = true; d.busy = true;
   let r;
   // a new picture the check found likely sensitive (web/nsfw.js): the work goes to the admin as one automatic report
@@ -2296,7 +2404,7 @@ async function soWorkSend(btn) {
   try { r = await api(d.id ? "/api/community/work/update" : "/api/community/work/publish", { id: d.id, work: req, pictures, auto_flag: flagged }); }
   catch (e) { r = { ok: false, err: "程序无响应" }; }
   d.busy = false; btn.disabled = false;
-  if (!r.ok) { soServiceError(r); return; }
+  if (!r.ok) { shown.forEach((p, i) => { p.sent = r.uploaded?.[i] || ""; }); soServiceError(r); return; } // (the pictures that went up are not sent once more)
   closeModal(); toast(d.id ? "已保存" : "已发布"); SO.lists = null; SO.me = null;
   if (SO.page) soProfile(SO.page.src, true); else soNeed(true);
 }
@@ -2312,7 +2420,7 @@ async function soAction(b, e) {
     case "nav": SO.asset = null; SO.nav = b.dataset.nav; SO.page = null; SO.q = ""; if ($("#q") && S.view === "social") $("#q").value = ""; closeModal(); if (S.view !== "social") setView("social"); soNeed(false); soDraw(); $(".main").scrollTop = 0; return;
     case "refresh": if (SO.asset) return socialByAsset(SO.asset.id, SO.asset.name); return soNeed(true);
     case "htab": return soHfTab(b.dataset.tab);
-    case "homeretry": SO.hfeed = null; return soLoadHome(false, true);
+    case "homeretry": if (SO.hfeed?.loaded && SO.hfeed.next) return soLoadHome(true); SO.hfeed = null; return soLoadHome(false, true);
     case "homelike": e.stopPropagation(); return soHfLike(b);
     case "base": SO.base = SO.base === b.dataset.base ? "" : b.dataset.base; SO.nav = "works"; SO.asset = null; return soWorksLoad(true);
     case "basesmore": SO.basesMore = !SO.basesMore; return soDraw();
@@ -2373,6 +2481,8 @@ async function soAction(b, e) {
     case "oauthunlink": return soOAuthUnlink(b);
     case "qrrefresh": { const box = b.closest(".soqrside"); if (box) soQRStart(SOQR.kind === "handoff" ? "handoff" : "login", box); return; }
     case "qrapprove": case "qrdeny": return soQRAnswer(b, what === "qrapprove");
+    case "qrnumber": return soQRNumberSend(b);
+    case "qrtake": return soQRTake(b.dataset.id);
     case "qrhandoff": return soQRHandoff();
     case "pushon": { const r = await soPushOn(); if (!r.ok) return toast(r.err, 4000); SO.push = { on: true }; toast("推送通知已开启"); return soDraw(); }
     case "pushofferclose": try { localStorage.setItem("miovrca.web.pushoffer", "0"); } catch (er) {} return soDraw();
@@ -2445,15 +2555,18 @@ async function soAction(b, e) {
       const d = soWdRead(); if (!d) return;
       try {
         const pics = [];
-        for (const f of files.slice(0, 9)) { const check = nsfwCheck(f), p = await soPostPicture(f); p.flagged = !!(await check)?.flagged; pics.push(p); }
-        if (pics.length) { d.pictures = pics; d.replacing = true; }
-        soWorkEdit();
+        const room = SO_WORK_PICS - d.pictures.length;
+        if (files.length > room) toast("最多 9 张图片");
+        for (const f of files.slice(0, room)) { const check = nsfwCheck(f), p = await soPostPicture(f); p.flagged = !!(await check)?.flagged; pics.push(p); }
+        d.pictures = d.pictures.concat(pics).slice(0, SO_WORK_PICS);
+        if (SO.wd !== d || document.querySelector("#modal.on")?.dataset.kind !== "sowedit") return; // (the form was closed meanwhile)
+        soWdRead(); soWorkEdit(); // (what was typed while the pictures were made ready stays)
       } catch (x) { toast(x.message, 5000); }
       return;
     }
     case "picdel": {
       const d = soWdRead(); if (!d) return;
-      if (d.replacing) d.pictures.splice(+b.dataset.i, 1); else d.existing.splice(+b.dataset.i, 1);
+      d.pictures.splice(+b.dataset.i, 1);
       soWorkEdit(); return;
     }
     case "homesave": return soHomeSave(false);
@@ -2552,8 +2665,17 @@ const soPostCache = new Map();
 function soSessionReset() {
   SO.timeline = null; SO.hfeed = null; SO.posts = null; SO.unread = {}; SO.notices = null; SO.dm = null; SO.settings = null; SO.booth = null; SO.page = null; SO.session++;
   SO.suggest = null; SO.boothPeek = null; SO.me = null; // (为你推荐's cards and 第一次来 are the account's)
+  SO.setNotes = {}; SO.boothStatus = ""; // (how the settings went, too)
+  SO.dmDrafts = {}; // (what was written in the conversations is the account's as well)
   SO.groups = null; if (SO.group) SO.group = {id: SO.group.id, back: SO.group.back, data: null, posts: null}; SO.asks = null;
-  soPostCache.clear(); soViewPending.clear(); soViewSent.clear();
+  soPostCache.clear(); soViewPending.clear(); soViewSent.clear(); soWorksAgain();
+}
+// soWorksAgain: the works and recipes are read again, as a block or another account changes what they show
+function soWorksAgain() {
+  SO.worksPage = null; SO.com = null; if (SO.asset) soAssetRead(SO.asset = { id: SO.asset.id, name: SO.asset.name, data: null });
+  if (S.view !== "social") return;
+  if (SO.nav === "works") soWorksLoad(true);
+  if (SO.nav === "recipes") soLoad("com", true);
 }
 function soTimelineKey(it) { return `${it.kind}:${it.post.id}:${it.by?.id || ""}`; }
 async function soTimelineLoad(more = false, refresh = false) {
@@ -2667,9 +2789,9 @@ function soTimelineDraw() {
   for (let i = mods.length - 1; i >= 0; i--) list.splice(Math.min(SO_MODULE_AT[i], list.length), 0, mods[i]);
   const rows = list.join("");
   gridPut(`<div class="sxtimeline">${SO.timelineTab === "for_you" ? soTimelineFilters() + soThemeHTML(true) : ""}${soFirstPostHTML()}${SO_WEB && !SO.service?.account ? "" : soComposerHTML("home")}<button class="sxnew" id="sx_new" data-so="xnew"${t?.newer?.length ? "" : " hidden"}>${esc(`显示 ${t?.newer?.length || 0} 条新帖子`)}</button>
-    ${t?.error ? `<p class="warnc">${esc(t.error)}</p><button class="btn" data-so="xretry">重试</button>` : ""}
     ${rows || (t?.loaded ? soEmpty(t.noBases ? "素材库中还没有素体" : t.bases?.length ? "你的素体还没有 Booth 情报" : "暂无内容") : !t?.error ? `<p class="muted">正在读取…</p>` : "")}
-    ${t?.next ? `<button class="btn sxmore" id="sx_more" data-so="xmore"${t.busy ? " disabled" : ""}>加载更多</button>` : t?.loaded ? `<p class="sohend">没有更多了</p>` : ""}</div>`);
+    ${t?.error ? `<p class="warnc">${esc(t.error)}</p><button class="btn" data-so="xretry">重试</button>` : t?.next ? `<button class="btn sxmore" id="sx_more" data-so="xmore"${t.busy ? " disabled" : ""}>加载更多</button>` : t?.loaded ? `<p class="sohend">没有更多了</p>` : ""}</div>`);
+  // (after a page that did not come there is no #sx_more: only 「重试」 at the end asks for it again)
   soPageWatch("#sx_more", () => soTimelineLoad(true));
 }
 function soRelative(s) {
@@ -2815,7 +2937,7 @@ function soSharedCard(p) {
 }
 async function soPostOpen(id) {
   SO.post = {id, data: null, busy: false};
-  SO.drafts.thread = soNewDraft({reply_to: id});
+  SO.drafts.thread = soUnsent("thread", id) || soNewDraft({reply_to: id});
   soPostDraw(); showModal();
   await soThreadLoad(false);
 }
@@ -2826,19 +2948,38 @@ async function soThreadLoad(more) {
   const r = await soServiceAPI("thread", {id: x.id, after: more ? x.data.next : ""});
   x.busy = false;
   if (SO.post !== x) return;
-  if (more && r.ok && x.data?.ok) {
-    const ids = new Set(x.data.replies.map(p => p.id));
-    x.data.replies.push(...r.replies.filter(p => !ids.has(p.id))); x.data.next = r.next;
-  } else x.data = r;
+  const old = x.data?.ok ? x.data : null;
+  if (more && r.ok && old) {
+    const ids = new Set(old.replies.map(p => p.id));
+    old.replies.push(...r.replies.filter(p => !ids.has(p.id))); old.next = r.next; x.error = "";
+  } else if (r.ok || !old || !more && r.code === "not_found") {
+    // read again from the start (one's own reply, 设为答案): the further replies already on the screen stay after the new
+    // first page (all of them read: the cursor of that page finds what was added at the end)
+    if (r.ok && old && r.next && old.replies.length > r.replies.length) {
+      const ids = new Set(r.replies.map(p => p.id));
+      r.replies.push(...old.replies.filter(p => !ids.has(p.id))); r.next = old.next || r.next;
+    }
+    x.data = r; x.error = "";
+  } else { x.error = r.err; x.again = more; } // (what is on the screen stays; 「重试」 at its end asks for the same page)
   if (r.ok) { SO.drafts.thread.target = r.post; soViewQueue(r.post.id); }
   if ($("#modal")?.dataset.kind === "sopost") soPostDraw();
 }
+// The same post drawn again (a vote, 关注, one's own reply, a further page): where it is scrolled to, what has the focus
+// and the caret stay. Another post begins at its top. x.top: the place kept while the picture viewer is over the post.
 function soPostDraw() {
-  const m = $("#modal"), r = SO.post?.data;
+  if (soHold("#modal", "post", () => { if ($("#modal.on")?.dataset.kind === "sopost" && SO.post?.data?.ok) soPostDraw(); })) return;
+  const m = $("#modal"), x = SO.post, r = x?.data, old = $(".sxthread", m);
+  const same = !!old && m.classList.contains("on") && old.dataset.thread === x?.id;
+  const top = same ? old.scrollTop : x?.top || 0, keep = same ? focusMark(m) : () => {};
+  if (x) x.top = 0;
   m.dataset.kind = "sopost";
-  m.innerHTML = `<div class="mhead">帖子</div><div class="mbody sxthread">${!r ? `<p>正在读取…</p>` : !r.ok ? `<p class="warnc">${esc(r.err)}</p><button class="btn" data-so="xthreadretry">重试</button>` : `${(r.ancestors || []).map(p => soPostCard(p)).join("")}${soPostCard({...r.post, parent_deleted: r.post.parent_deleted && !(r.ancestors || []).some(p => p.deleted)}, true)}${soComposerHTML("thread")}${(r.replies || []).map(p => soPostCard(p, false, false, r.post.author?.id, r.post.ask ? r.post : null)).join("")}${r.next ? `<button class="btn" data-so="xthreadmore" id="sx_thread_more">加载更多</button>` : ""}`}</div><div class="mfoot"><button class="btn primary" data-m="close">关闭</button></div>`;
+  m.innerHTML = `<div class="mhead">帖子</div><div class="mbody sxthread" data-thread="${esc(x?.id || "")}">${!r ? `<p>正在读取…</p>` : !r.ok ? `<p class="warnc">${esc(r.err)}</p><button class="btn" data-so="xthreadretry">重试</button>` : `${(r.ancestors || []).map(p => soPostCard(p)).join("")}${soPostCard({...r.post, parent_deleted: r.post.parent_deleted && !(r.ancestors || []).some(p => p.deleted)}, true)}${soComposerHTML("thread")}${(r.replies || []).map(p => soPostCard(p, false, false, r.post.author?.id, r.post.ask ? r.post : null)).join("")}${x.error ? `<p class="warnc">${esc(x.error)}</p><button class="btn" data-so="xthreadretry">重试</button>` : r.next ? `<button class="btn" data-so="xthreadmore" id="sx_thread_more">加载更多</button>` : ""}`}</div><div class="mfoot"><button class="btn primary" data-m="close">关闭</button></div>`;
+  const text = $("#sc_thread_text"); if (text?.value) soComposeGrow(text); // (its height is part of where the page is)
+  keep(); $(".sxthread", m).scrollTop = top;
   soViewsWatch(); soPageWatch("#sx_thread_more", () => soThreadLoad(true));
 }
+// (the place is noted as it is scrolled: a dialog drawn over the post — 举报, 登录, a reply — goes back to it)
+document.addEventListener("scroll", e => { const x = SO.post; if (x && e.target?.dataset?.thread === x.id) x.top = e.target.scrollTop; }, true);
 async function soSearchLoad(reset = false) {
   const nav = SO.nav;
   if (reset || !SO.posts) SO.posts = {items: [], accounts: [], next: "", busy: false, loaded: false, q: SO.q, nav};
@@ -2854,7 +2995,7 @@ async function soSearchLoad(reset = false) {
 }
 function soSearchDraw() {
   soBar(null); const p = SO.posts;
-  gridPut(`<div class="sxtimeline">${SO.nav === "bookmarks" ? `<h2 class="sxpagetitle">书签</h2>` : soSearchBox() + soThemesForTag() + soTabs([["top", "热门", "hot"], ["latest", "最新", "clock"], ["people", "用户", "person"], ["media", "媒体", "posts"]], SO.searchType, "searchtab")}${SO.nav === "search" && SO.searchType === "people" ? `${(p?.accounts || []).map(soPersonRow).join("") || soEmpty(p?.loaded ? "暂无内容" : "正在读取…")}${p?.error ? `<p class="warnc">${esc(p.error)}</p>` : ""}${p?.next ? `<button class="btn" data-so="xsearchmore">加载更多</button>` : ""}` : soPostListHTML(p, SO.nav === "search" && SO.searchType === "media", "xsearchmore")}</div>`);
+  gridPut(`<div class="sxtimeline">${SO.nav === "bookmarks" ? `<h2 class="sxpagetitle">书签</h2>` : soSearchBox() + soThemesForTag() + soTabs([["top", "热门", "hot"], ["latest", "最新", "clock"], ["people", "用户", "person"], ["media", "媒体", "posts"]], SO.searchType, "searchtab")}${SO.nav === "search" && SO.searchType === "people" ? `${(p?.accounts || []).map(soPersonRow).join("") || (p?.error && !p.loaded ? "" : soEmpty(p?.loaded ? "暂无内容" : "正在读取…"))}${p?.error ? `<p class="warnc">${esc(p.error)}</p><button class="btn" data-so="xsearchmore">重试</button>` : p?.next ? `<button class="btn" data-so="xsearchmore">加载更多</button>` : ""}` : soPostListHTML(p, SO.nav === "search" && SO.searchType === "media", "xsearchmore")}</div>`);
 }
 function soPostTagOpen(tag) { SO.q = "#" + tag; SO.searchType = "top"; SO.nav = "search"; SO.page = null; closeModal(); if ($("#q")) $("#q").value = SO.q; soThemesLoad(false); soSearchLoad(true); }
 async function soUnreadLoad() {
@@ -2894,11 +3035,13 @@ function soNoticesDraw() {
   const unread = (r?.notices || []).some(n => n.unread) || (SO.unread.notices || 0) > 0;
   gridPut(`<div class="sxtimeline">${soPushOffer()}<div class="sxpagehead"><h2>通知</h2><button class="btn small" data-so="noticesread"${unread ? "" : " disabled"}>全部已读</button></div>${soTabs([["all", "全部", "notices"], ["mentions", "提及", "mention"]], SO.noticeTab, "noticetab")}${r?.ok ? rows || soEmpty("暂无通知") : soEmpty(esc(r?.err || "正在读取…"))}</div>`);
 }
-// 全部已读: every notice up to the newest counts as seen on this account (the newest comes first in 「全部」)
+// 全部已读: every notice up to the newest counts as seen on this account. The page shows most of them already, so only
+// those that came after the newest one shown are read.
 async function soNoticesReadAll(btn) {
   btn.disabled = true;
-  const latest = await soServiceAPI("notices", {tab: "all"});
-  const seq = Math.max(0, ...((latest.ok && latest.notices) || SO.notices?.notices || []).map(n => +n.seq || 0));
+  const newest = ns => Math.max(0, ...(ns || []).map(n => +n.seq || 0)), shown = newest(SO.notices?.notices);
+  const latest = await soServiceAPI("notices", {tab: "all", after: shown});
+  const seq = Math.max(shown, newest(latest.ok && latest.notices));
   const r = await soServiceAPI("notices/seen", {seq});
   if (!r.ok) { btn.disabled = false; soServiceError(r); return; }
   for (const n of SO.notices?.notices || []) n.unread = false;
@@ -2908,9 +3051,14 @@ async function soNoticesReadAll(btn) {
 // Each composer owns a draft so opening a quote never consumes the inline draft.
 function soNewDraft(extra = {}) { return {text: "", pictures: [], error: "", busy: false, drag: -1, ...extra}; }
 function soDraft(key) { return SO.drafts[key] || (SO.drafts[key] = soNewDraft()); }
+// a text that could not be sent after its post, group or window was left comes back where it was written
+function soUnsent(key, place) { const k = key + ":" + place, c = SO.unsent[k]; delete SO.unsent[k]; return c; }
+// the texts that could not be sent are the account's: they go when another one is signed in
+function soUnsentFor(id) { if (SO.unsentBy && SO.unsentBy !== id) SO.unsent = {}; SO.unsentBy = id; }
+function soDialogPlace(mode, target) { return mode + ":" + (target?.id || ""); }
 async function soComposeOpen(mode = "", target = null, extra = {}) {
   if (!SO.service?.account) { soAccountDialog(() => soComposeOpen(mode, target, extra)); return; }
-  SO.compose = SO.drafts.dialog = soNewDraft({target, reply_to: mode === "reply" ? target?.id : "", quote_of: mode === "quote" ? target?.id : "", ask: mode === "ask", ...extra});
+  SO.compose = SO.drafts.dialog = !Object.keys(extra).length && soUnsent("dialog", soDialogPlace(mode, target)) || soNewDraft({target, reply_to: mode === "reply" ? target?.id : "", quote_of: mode === "quote" ? target?.id : "", ask: mode === "ask", ...extra});
   if (!SO.lists) await soLoad("lists");
   soComposeDraw(); showModal();
   const t = $("#sc_dialog_text"); if (t) soComposeGrow(t);
@@ -2939,6 +3087,8 @@ function soComposePicsHTML(c) {
   return `<div class="sxpicgrid n${n}">${c.pictures.map((p, i) => `<span class="sopic${p.pending ? " pending" : ""}" draggable="${n > 1}" data-i="${i}"><img src="${esc(p.url)}" alt="" draggable="false">${p.pending ? `<i class="spin" aria-hidden="true"></i>` : ""}<button class="sxpicx" data-so="xpicdel" data-i="${i}" title="移除" aria-label="移除">${ICON.x}</button>${n > 1 ? `<span class="sopicacts">${i ? `<button class="wb" data-so="xpicmove" data-i="${i}" data-dir="-1" title="前移" aria-label="前移">‹</button>` : ""}${i < n - 1 ? `<button class="wb" data-so="xpicmove" data-i="${i}" data-dir="1" title="后移" aria-label="后移">›</button>` : ""}</span>` : ""}</span>`).join("")}</div>`;
 }
 function soComposeDraw(key = "dialog") {
+  if (soHold(key === "dialog" ? "#modal" : `[data-composer="${key}"]`, "compose:" + key,
+    () => { if (key !== "dialog" || $("#modal.on")?.dataset.kind === "sopostedit") soComposeDraw(key); })) return;
   if (key === "dialog") {
     const m = $("#modal"), keep = focusMark(m); m.dataset.kind = "sopostedit";
     m.innerHTML = `<div class="mhead sxmhead"><span>${soDraft(key).ask ? "求同款" : "发帖"}</span><button class="wb sxmclose" data-m="close" title="关闭" aria-label="关闭">${ICON.x}</button></div><div class="mbody">${soComposerHTML(key)}</div>`;
@@ -2971,6 +3121,8 @@ function soComposeNote(c) {
 // Each picture shows at once (the file itself) and is then uploaded and checked on its own, one after another; the
 // composer stays usable meanwhile — a picture can be removed, moved or another added before its upload is done, and
 // one removed by then is not kept. 「发布」 waits until none is pending.
+// one picture goes up at a time, whatever pick it comes from: side by side they would share a slow line and its time limit
+let soUploadTurn = Promise.resolve();
 async function soComposeAdd(files, key = "dialog") {
   const c = soDraft(key);
   if (c.busy) return;
@@ -2986,7 +3138,8 @@ async function soComposeAdd(files, key = "dialog") {
     try {
       const check = nsfwCheck(pic.file); // (alongside the upload; the first picture loads the check)
       const prepared = await soPostPicture(pic.file);
-      const r = c.pictures.includes(pic) ? await soServiceAPI("picture", {kind: "post", b64: prepared.b64}) : null;
+      soUploadTurn = soUploadTurn.then(() => c.pictures.includes(pic) ? soServiceAPI("picture", {kind: "post", b64: prepared.b64}) : null);
+      const r = await soUploadTurn;
       if (r && !r.ok) throw new Error(r.err);
       if (r) { pic.id = r.id; pic.flagged = !!(await check)?.flagged; }
     } catch (e) {
@@ -3009,19 +3162,31 @@ async function soComposeSend(key) {
     : !wd && !text && (!c.pictures.length || c.quote_of) && !(answer && (answer.work || answer.assets.length)) ? "请填写内容或添加图片" : Array.from(text).length > 1000 ? "内容最多 1000 个字" : text.split("\n").length > 30 ? "内容最多 30 行" : "");
   if (c.error) { soComposeError(key); return; }
   c.busy = true; soComposeDraw(key);
+  const unsent = SO.unsent; // (another object once the account signed out)
+  const place = key === "thread" ? c.reply_to : key === "group" ? SO.group?.id : key === "dialog" && !wd ? soDialogPlace(c.ask ? "ask" : c.quote_of ? "quote" : c.reply_to ? "reply" : "", c.target) : "";
   // with a work card (发布到社区 of a one-click creation) the post is a work: its text the work's description
   const flagged = c.pictures.some(p => p.flagged);
   const r = wd ? await soServiceAPI("work/post", {text, pictures: c.pictures.map(p => p.id), work: {title, base: wd.base || "", assets: wd.assets || [], recipe: wd.recipe || ""}, auto_flag: flagged})
     : await soServiceAPI("post/publish", {text, pictures: c.pictures.map(p => p.id), reply_to: c.reply_to || "", quote_of: c.quote_of || "", work: answer?.work || (c.ask ? "" : c.work || ""), assets: answer?.assets || [], sensitive: !!c.sensitive && c.pictures.length > 0, group: key === "group" ? SO.group?.id || "" : "", poll, ask: !!c.ask, auto_flag: flagged && !c.sensitive});
   c.busy = false;
-  if (!r.ok) { c.error = r.err; soComposeDraw(key); return; }
+  // (by now another post, group or window may have a draft of its own under this key: that one, and its window, stay)
+  // (shown: its composer is on the screen; a closed window keeps its kind and its draft)
+  const here = SO.drafts[key] === c, open = $("#modal.on")?.dataset.kind;
+  const shown = here && (key === "dialog" ? open === "sopostedit" : key === "thread" ? open === "sopost" : !!$(`#grid [data-composer="${key}"]`));
+  if (!r.ok) {
+    c.error = r.err;
+    if (shown) { soComposeDraw(key); return; }
+    if (place && SO.unsent === unsent) SO.unsent[key + ":" + place] = c;
+    toast(r.err || "操作失败", 5000); return;
+  }
   if (wd) { SO.lists = null; SO.me = null; }
+  if (place && SO.unsent[key + ":" + place] === c) delete SO.unsent[key + ":" + place]; // (sent now from where it still was)
   soComposeRelease(c);
-  SO.drafts[key] = soNewDraft({reply_to: c.reply_to, target: c.target});
-  if (key !== "dialog") soComposeDraw(key);
-  if (key === "dialog") { SO.compose = null; closeModal(); }
+  if (here) SO.drafts[key] = soNewDraft({reply_to: c.reply_to, target: c.target});
+  if (shown && key !== "dialog") soComposeDraw(key);
+  if (key === "dialog") { if (here) SO.compose = null; if (shown) closeModal(); }
   toast("已发布");
-  if (c.reply_to && SO.post?.id === c.reply_to) { await soThreadLoad(false); if (key === "dialog") { soPostDraw(); showModal(); } }
+  if (c.reply_to && SO.post?.id === c.reply_to) { await soThreadLoad(false); if (key === "dialog" && shown) { soPostDraw(); showModal(); } }
   if (key === "group") await soGroupPosts(false);
   if (c.ask && SO.asks) await soAsksLoad(false);
   if (SO.timeline) await soTimelineLoad(false, true);
@@ -3196,12 +3361,13 @@ async function soXAction(b, e) {
     case "xfillbases": // the profile, its 常用素体 filled from the library when it has none (the player saves it)
       SO.basesPrefill = !SO_WEB && typeof nbMyBases === "function" ? nbMyBases().slice(0, 20) : [];
       SO.home = null; SO.nav = "edit"; SO.page = null; soNeed(false); soDraw(); $(".main").scrollTop = 0; return;
-    case "xretry": case "xnew": return soTimelineLoad(false, true);
+    case "xretry": return SO.timeline?.loaded ? soTimelineLoad(true) : soTimelineLoad(false, true); // (the page that did not come)
+    case "xnew": return soTimelineLoad(false, true);
     case "xtranslate": return soTranslate(id);
     case "xtranslatehide": SO.trans.delete(id); return soTranslateDraw(id);
     case "xmore": return soTimelineLoad(true);
     case "xthreadmore": return soThreadLoad(true);
-    case "xthreadretry": return soThreadLoad(false);
+    case "xthreadretry": b.disabled = true; return soThreadLoad(!!SO.post?.error && !!SO.post.again);
     case "xsearchmore": return soSearchLoad();
     case "xreply": return soComposeOpen("reply", p);
     case "xquote": { const q = $("#so_pop")?._data; soPopClose(); return soComposeOpen("quote", q); }
@@ -3222,7 +3388,7 @@ async function soXAction(b, e) {
     case "xthemeoff": try { localStorage.setItem("so-theme-off:" + b.dataset.id, "1"); } catch (x) {} return soDraw();
     case "xcopy": { const q = $("#so_pop")?._data; soPopClose(); if (q) copyText(soPostShare(q), "已复制"); return; }
     case "xshare": b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); return p.share ? copyText(p.share, "链接已复制") : copyText(soPostShare(p), "已复制");
-    case "xdelete": { const q = $("#so_pop")?._data; soPopClose(); if (!q || !confirm("删除帖子？")) return; const r = await soServiceAPI("post/delete", {id: q.id}); if (!r.ok) return soServiceError(r); if (SO.post?.id === q.id) { closeModal(); SO.post = null; } if (SO.nav === "group" && SO.group) await soGroupLoad(); await soTimelineLoad(false, true); return; }
+    case "xdelete": { const q = $("#so_pop")?._data; soPopClose(); if (!q || !confirm("删除帖子？")) return; const r = await soServiceAPI("post/delete", {id: q.id}); if (!r.ok) return soServiceError(r); soPostGone(q.id); toast("已删除"); return; }
     case "xreport": { const q = $("#so_pop")?._data; soPopClose(); if (q) soReport("post", q.id, q.text?.slice(0, 20)); return; }
     case "xblock": { const q = $("#so_pop")?._data; soPopClose(); if (q) return soBlock(q.author.id, true); return; }
     case "xlike": case "xbookmark": return soPostToggle(p, b.dataset.so.slice(1));
@@ -3295,6 +3461,7 @@ async function soPostToggle(p, kind) {
 function soPictureView(p, i) {
   const back = $("#modal").dataset.kind === "sxviewer" ? SO.viewer.back : $("#modal").classList.contains("on") ? $("#modal").dataset.kind : "";
   i = Math.max(0, Math.min(p.pics.length - 1, i)); SO.viewer = {post: p, index: i, back};
+  const thread = $("#modal.on .sxthread"); if (thread && SO.post) SO.post.top = thread.scrollTop; // (返回 goes back to that place)
   const m = $("#modal"); m.dataset.kind = "sxviewer";
   m.innerHTML = `<div class="mhead"><span data-i18n="off">${i + 1}/${p.pics.length}</span></div><div class="mbody sxviewer"><button class="btn" data-so="xprev" aria-label="上一张"${i === 0 ? " disabled" : ""}>‹</button><img src="${esc(p.pics[i])}" alt=""><button class="btn" data-so="xnext" aria-label="下一张"${i === p.pics.length - 1 ? " disabled" : ""}>›</button></div><div class="mfoot"><button class="btn" data-so="xviewerback">返回</button></div>`; showModal();
 }
@@ -3411,7 +3578,9 @@ function soPostListHTML(p, media, more) {
   const items = p?.items || [];
   for (const x of items) soPostCache.set(x.id, x);
   const rows = media ? `<div class="sxmediagrid">${items.flatMap(x => (x.pics || []).map((src, i) => soSensWrap(x, `<button data-so="xpicture" data-id="${esc(x.id)}" data-i="${i}"><img src="${esc(src)}" alt="" loading="lazy"></button>`, "tile"))).join("")}</div>` : items.map(x => soPostCard(x)).join("");
-  return `${p?.error ? `<p class="warnc">${esc(p.error)}</p><button class="btn" data-so="${more}">重试</button>` : ""}${items.length ? rows : soEmpty(p?.loaded ? "暂无内容" : "正在读取…")}${p?.next ? `<button class="btn sxmore" data-so="${more}"${p.busy ? " disabled" : ""}>加载更多</button>` : ""}`;
+  // a page that did not come: said at the end, where the reader is, and asked for again only by 「重试」 (soPageWatch looks for .sxmore)
+  const failed = p?.error ? `<p class="warnc">${esc(p.error)}</p><button class="btn" data-so="${more}"${p.busy ? " disabled" : ""}>重试</button>` : "";
+  return `${items.length ? rows : failed && !p.loaded ? "" : soEmpty(p?.loaded ? "暂无内容" : "正在读取…")}${failed || (p?.next ? `<button class="btn sxmore" data-so="${more}"${p.busy ? " disabled" : ""}>加载更多</button>` : "")}`;
 }
 async function soOwnProfile(refresh) {
   await soServiceLoad(false);
@@ -3448,17 +3617,18 @@ async function soWorksLoad(reset = false) {
   if (reset || !SO.worksPage) SO.worksPage = {key, works: [], next: "", ok: true};
   const p = SO.worksPage;
   if (p.busy || !reset && !p.next) return;
-  p.busy = true; SO.busy.works = true;
+  p.busy = true; SO.busy.works = true; p.error = "";
   const r = await soServiceAPI("works", {base: SO.base, sort: SO.sort === "popular" ? "hot" : SO.sort, q: SO.q, after: reset ? "" : p.next});
   p.busy = false;
   if (p !== SO.worksPage) return;
   SO.busy.works = false;
   if (r.ok) { const ids = new Set(p.works.map(w => w.id)); p.works.push(...(r.works || []).filter(w => !ids.has(w.id))); p.next = r.next; }
-  else { SO.worksPage = null; }
+  else if (p.works.length) p.error = r.err || "无法读取社区"; // (what is here stays)
+  else SO.worksPage = null;
   soDraw();
 }
 function soSearchBox() {
-  return `<form class="sxsearch" id="sx_search_form" role="search"><span class="sxsearchicon" aria-hidden="true">${ICON.search || ""}</span><input type="search" id="sx_search" value="${esc(SO.q)}" placeholder="搜索帖子、作品、创作者" aria-label="搜索帖子、作品、创作者" enterkeyhint="search"></form>`;
+  return `<form class="sxsearch" id="sx_search_form" role="search"><span class="sxsearchicon" aria-hidden="true">${ICON.search || ""}</span><input type="search" id="sx_search" data-typed value="${esc(SO.q)}" placeholder="搜索帖子、作品、创作者" aria-label="搜索帖子、作品、创作者" enterkeyhint="search"></form>`;
 }
 async function soTrendsLoad() {
   SO.trends = await soServiceAPI("trends"); soDraw();
@@ -3477,6 +3647,9 @@ async function soSettingsLoad() {
   SO.settings = r; SO.prefs = prefs?.ok ? prefs : SO.prefs; SO.booth = booth; soDraw();
   if (SO_WEB) soPushLoad();
 }
+// the line under a setting that tells how it went: it stays when the page is drawn again, and goes when it is left
+function soSetNoteHTML(id) { return `<p class="sxsetstatus" id="${id}" role="status">${SO.setNotes[id] || ""}</p>`; }
+function soSetNote(id, html) { SO.setNotes[id] = html || ""; const el = $("#" + id); if (el) put(el, html || ""); }
 // a section of 设置 with its icon before the name, as X's settings list has
 function soSetHead(icon, text) { return `<h3 class="sxsethead"><span class="soi" data-i="${icon}" aria-hidden="true">${soIconSVG(icon)}</span><span>${text}</span></h3>`; }
 function soSettingsDraw() {
@@ -3489,45 +3662,54 @@ function soSettingsDraw() {
       ${soSetRow(`<label for="sx_requests">消息请求</label>`, "", `<select id="sx_requests"><option value="everyone"${a.allow_requests !== "none" ? " selected" : ""}>所有人</option><option value="none"${a.allow_requests === "none" ? " selected" : ""}>不接收</option></select>`)}
       ${soSwitchRow("sx_following", "公开我的关注列表", a.show_following)}
       ${soSwitchRow("sx_sensitive", "总是显示敏感内容", a.show_sensitive)}
-      <p class="sxsetstatus" id="sx_setting_status" role="status"></p></section>
+      ${soSetNoteHTML("sx_setting_status")}</section>
     ${soTransSetHTML()}
     ${SO_WEB ? `<section class="sxset">${soSetHead("bell", "通知")}${soPushHTML()}</section>` : `<section class="sxset">${soSetHead("bell", "通知")}
       ${soSwitchRow("sx_notify", "系统通知", SO.prefs?.notify !== false, "", !SO.prefs)}
-      <p class="sxsetstatus" id="sx_notify_status" role="status"></p></section>`}
+      ${soSetNoteHTML("sx_notify_status")}</section>`}
     <section class="sxset">${soSetHead("download", "数据")}
-      ${soSetRow("导出我的数据", "", `<button class="btn small" data-so="accountexport">导出</button>`)}
-      <p class="sxsetstatus" id="sx_export_status" role="status"></p></section>
+      ${soSetRow("导出我的数据", "", `<button class="btn small" data-so="accountexport"${SO.busy.export ? " disabled" : ""}>导出</button>`)}
+      ${soSetNoteHTML("sx_export_status")}</section>
     <section class="sxset">${soSetHead("block", "已拉黑的账号")}${blocks?.ok ? blocks.accounts.map(p => soPersonRow(p, "unblock")).join("") || `<p class="sxsetnote">暂无内容</p>` : `<p class="warnc">${esc(blocks?.err || "正在读取…")}</p>`}</section>
     <section class="sxset sxsetend"><button class="btn" data-so="accountlogout">退出登录</button><button class="btn sxdanger" data-so="accountdelete"${!SO.service.available ? " disabled" : ""}>注销账号</button></section>
   </div>`);
 }
-// 更换邮箱: a code sent to the new address, then the change (the old address stops signing in)
+// 更换邮箱: a code sent to the current address and one to the new one, then the change (the old address stops signing
+// in). The current one is typed, as the service keeps only its mask. The fields of the codes come once they are sent.
 function soEmailOpen() {
   const a = SO.service?.account; if (!a) return soAccountDialog(soEmailOpen);
   const m = $("#modal"); m.dataset.kind = "sxemail";
   m.innerHTML = `<div class="mhead">更换邮箱</div><div class="mbody soform">
-    <p class="muted small"><span>当前邮箱</span> <span data-i18n="off">${esc(a.email || "")}</span></p>
-    <label for="sx_email_new">新邮箱</label><div class="somailcode"><input id="sx_email_new" type="email" autocomplete="email" maxlength="254"><button class="btn" data-so="emailcode">发送验证码</button></div>
-    <label for="sx_email_code">验证码</label><input id="sx_email_code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字">
+    <label for="sx_email_old">当前邮箱</label><input id="sx_email_old" type="email" autocomplete="email" maxlength="254" placeholder="${esc(a.email || "")}" data-i18n="off">
+    <label for="sx_email_new">新邮箱</label><div class="somailcode"><input id="sx_email_new" type="email" autocomplete="off" maxlength="254"><button class="btn" data-so="emailcode">发送验证码</button></div>
+    <div id="sx_email_codes" hidden>
+      <label for="sx_email_oldcode">当前邮箱收到的验证码</label><input id="sx_email_oldcode" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 位数字">
+      <label for="sx_email_code">新邮箱收到的验证码</label><input id="sx_email_code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字">
+    </div>
     <p class="small" id="sx_email_status" role="status"></p></div>
-    <div class="mfoot"><button class="btn" data-m="close">取消</button><button class="btn primary" data-so="emailsave">更换</button></div>`;
-  showModal(); $("#sx_email_new").focus();
+    <div class="mfoot"><button class="btn" data-m="close">取消</button><button class="btn primary" data-so="emailsave" disabled>更换</button></div>`;
+  showModal(); $("#sx_email_old").focus();
 }
 async function soEmailCode(btn) {
-  const email = $("#sx_email_new").value.trim(), status = $("#sx_email_status");
-  if (!email) { $("#sx_email_new").focus(); return; }
+  const old = $("#sx_email_old").value.trim(), email = $("#sx_email_new").value.trim(), status = $("#sx_email_status");
+  if (!old || !email) { $(old ? "#sx_email_new" : "#sx_email_old").focus(); status.textContent = "请填写当前邮箱和新邮箱"; return; }
   btn.disabled = true; status.textContent = "正在发送…";
-  const r = await soServiceAPI("email/code", {email});
+  const r = await soServiceAPI("email/code", {old, email});
+  if (!btn.isConnected) return;
   if (!r.ok) { btn.disabled = false; status.textContent = r.err; return; }
-  status.textContent = "验证码已发送，10 分钟内有效。几分钟内没收到，请查看垃圾邮件";
+  // (a service before 2.1.3 mails the new address only)
+  const oldCode = $("#sx_email_oldcode"); oldCode.hidden = oldCode.previousElementSibling.hidden = !r.old_code;
+  $("#sx_email_codes").hidden = false; $('[data-so="emailsave"]').disabled = false;
+  status.textContent = r.old_code ? "验证码已发送到两个邮箱，10 分钟内有效。几分钟内没收到，请查看垃圾邮件" : "验证码已发送，10 分钟内有效。几分钟内没收到，请查看垃圾邮件";
   let n = 60; const tick = () => { if (!btn.isConnected) return; btn.textContent = n ? `重新发送（${n} 秒）` : "发送验证码"; btn.disabled = n > 0; if (n--) setTimeout(tick, 1000); }; tick();
-  $("#sx_email_code").focus();
+  (r.old_code ? oldCode : $("#sx_email_code")).focus();
 }
 async function soEmailSave(btn) {
   const email = $("#sx_email_new").value.trim(), code = $("#sx_email_code").value.trim(), status = $("#sx_email_status");
-  if (!email || !/^[0-9]{6}$/.test(code)) { status.textContent = "请填写新邮箱和 6 位验证码"; return; }
+  const field = $("#sx_email_oldcode"), old_code = field.hidden ? "" : field.value.trim(), six = /^[0-9]{6}$/;
+  if (!email || !six.test(code) || !field.hidden && !six.test(old_code)) { status.textContent = "请填写收到的 6 位验证码"; return; }
   btn.disabled = true;
-  const r = await soServiceAPI("email/change", {email, code});
+  const r = await soServiceAPI("email/change", {email, code, old_code});
   btn.disabled = false;
   if (!r.ok) { status.textContent = r.err; return; }
   SO.service.account = r.account; if (SO.me) SO.me.account = r.account;
@@ -3556,32 +3738,36 @@ async function soContactsSave(btn) {
 async function soSettingSave() {
   const a = SO.service?.account, session = SO.session;
   if (!a) return;
-  const request = $("#sx_requests"), following = $("#sx_following"), sensitive = $("#sx_sensitive"), status = $("#sx_setting_status");
+  const request = $("#sx_requests"), following = $("#sx_following"), sensitive = $("#sx_sensitive");
   request.disabled = following.disabled = sensitive.disabled = true;
   const r = await soServiceAPI("settings", {allow_requests: request.value, show_following: following.checked, show_sensitive: sensitive.checked});
   if (session !== SO.session) return;
-  if (r.ok) { SO.service.account = r.account; if (SO.me) SO.me.account = r.account; SO.home = null; status.textContent = "已保存"; }
-  else { request.value = a.allow_requests || "everyone"; following.checked = !!a.show_following; sensitive.checked = !!a.show_sensitive; status.textContent = r.err; }
-  request.disabled = following.disabled = sensitive.disabled = false;
+  if (r.ok) { SO.service.account = r.account; if (SO.me) SO.me.account = r.account; SO.home = null; }
+  soSetNote("sx_setting_status", r.ok ? "已保存" : esc(r.err || "操作失败"));
+  // (looked for again: the page may have been drawn with the old ones meanwhile)
+  const now = r.ok ? r.account : a, set = (id, key, value) => { const f = $("#" + id); if (f) { f[key] = value; f.disabled = false; } };
+  set("sx_requests", "value", now.allow_requests === "none" ? "none" : "everyone");
+  set("sx_following", "checked", !!now.show_following); set("sx_sensitive", "checked", !!now.show_sensitive);
 }
 // 「系统通知」 is this computer's (community.json), not the account's
 async function soPrefsSave() {
-  const box = $("#sx_notify"), status = $("#sx_notify_status");
+  const box = $("#sx_notify");
   if (!box) return;
   box.disabled = true;
   const r = await soServiceAPI("prefs", {notify: box.checked});
-  if (r.ok) { SO.prefs = r; status.textContent = "已保存"; }
-  else { box.checked = SO.prefs?.notify !== false; status.textContent = r.err; }
-  box.disabled = false;
+  if (r.ok) SO.prefs = r;
+  soSetNote("sx_notify_status", r.ok ? "已保存" : esc(r.err || "操作失败"));
+  const now = $("#sx_notify"); if (now) { now.checked = SO.prefs?.notify !== false; now.disabled = !SO.prefs; }
 }
 async function soBlock(id, on) {
   const r = await soServiceAPI("block", {id, on});
   if (!r.ok) return soServiceError(r);
   const src = SO.page?.src;
+  SO.groups = null; if (SO.group) SO.group = {id: SO.group.id, back: SO.group.back, data: null, posts: null}; SO.asks = null;
   SO.follows[id] = false; SO.offer = null; SO.lists = null; SO.hfeed = null; SO.posts = null; SO.timeline = null;
   SO.notices = null; SO.dm = null; SO.post = null; soPostCache.clear(); closeModal();
   await soUnreadLoad();
-  if (src) await soProfile(src, true);
+  soWorksAgain(); if (src) await soProfile(src, true);
   else soNeed(true);
   soDraw();
 }
@@ -3615,11 +3801,17 @@ async function soDMLoad() {
   }
   soDraw();
 }
+// what is written in a conversation and not sent, its picture too, stays with it while the page is open and the same
+// account is signed in
+function soDMKeep(c) {
+  if (c.draft || c.picture) SO.dmDrafts[c.account.id] = {draft: c.draft, picture: c.picture}; else delete SO.dmDrafts[c.account.id];
+}
 async function soDMStart(account) {
   if (!SO.service?.account) return soAccountDialog(() => soDMStart(account));
   SO.nav = "messages"; SO.page = null; closeModal();
   const d = soDMState();
-  const chat = d.chat = {account, items: [], next: "", loaded: false, request: false, draft: "", picture: null, busy: false, error: ""};
+  const kept = SO.dmDrafts[account.id];
+  const chat = d.chat = {account, items: [], next: "", loaded: false, request: false, draft: kept?.draft || "", picture: kept?.picture || null, busy: false, error: ""};
   soDraw(); await soDMLoad();
   if (SO.dm !== d || d.chat !== chat) return;
   return soDMRead();
@@ -3637,21 +3829,25 @@ async function soDMRead(more = false) {
     for (const m of r.messages || []) items.set(m.id, m);
     c.items = [...items.values()].sort((a,b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
     if (more || !c.loaded) c.next = r.next;
-    c.loaded = true; c.error = "";
+    c.loaded = true; c.error = ""; c.stuck = false;
     const pictures = new Set(c.items.filter(m => !m.deleted).map(m => m.picture));
     for (const id of Object.keys(c.pictures || {})) if (!pictures.has(id)) delete c.pictures[id];
     const read = await soServiceAPI("dm/read", {id: c.account.id});
     if (!read.ok) c.error = read.err;
     else for (const row of [...d.inbox, ...d.requests]) if (row.account.id === c.account.id) row.unread = 0;
     await soUnreadLoad();
-  } else c.error = r.err;
+  } else { c.error = r.err; if (more) c.stuck = true; } // (older messages that did not come: only 「加载更多」 asks for them again)
   if (SO.dm !== d || d.chat !== c) return;
   c.loading = false;
   soDraw();
   await soDMImages(c);
   if (SO.dm !== d || d.chat !== c) return;
-  const current = $("#sx_dm_log");
-  if (current) current.scrollTop = bottom ? current.scrollHeight : more ? top + current.scrollHeight - height : top;
+  // (after a draw that waits for the input method the messages are longer: the place is found again then)
+  const place = () => {
+    const current = SO.dm?.chat === c ? $("#sx_dm_log") : null;
+    if (current) current.scrollTop = bottom ? current.scrollHeight : more ? top + current.scrollHeight - height : top;
+  };
+  if (!soHold("#grid", "dmlog", place)) place();
 }
 async function soDMImages(c) {
   for (const m of c.items) {
@@ -3689,30 +3885,48 @@ function soDMDraw() {
   if (top !== undefined && $("#sx_dm_log")) $("#sx_dm_log").scrollTop = top;
 }
 async function soDMSend() {
-  const d = SO.dm, c = d?.chat;
+  const d = SO.dm, c = d?.chat, drafts = SO.dmDrafts;
   if (!c || c.busy) return;
   c.draft = $("#sx_dm_text")?.value ?? c.draft;
   if (Array.from(c.draft).length > 1000) { c.error = "私信最多 1000 字"; soDraw(); return; }
   if (!c.draft.trim() && !c.picture) return;
-  c.busy = true; c.error = ""; soDraw();
-  const r = await soServiceAPI("dm/send", {id: c.account.id, text: c.draft, picture: c.picture?.id || ""});
+  const id = c.account.id;
+  c.busy = true; c.error = ""; delete drafts[id]; soDraw();
+  const r = await soServiceAPI("dm/send", {id, text: c.draft, picture: c.picture?.id || ""});
   c.busy = false;
-  if (SO.dm !== d || d.chat !== c) return;
-  if (!r.ok) { c.error = r.code === "dm_not_allowed" ? "对方暂不接收你的私信" : r.err; soDraw(); return; }
+  if (!r.ok) c.error = r.code === "dm_not_allowed" ? "对方暂不接收你的私信" : r.err;
+  if (SO.dm !== d || d.chat !== c) {
+    // (the conversation was left meanwhile, perhaps opened again: what could not be sent goes back to it, unless
+    // something newer is written there or another account is signed in)
+    if (r.ok || SO.dmDrafts !== drafts) return;
+    if (!drafts[id]) {
+      soDMKeep(c);
+      const now = SO.dm?.chat;
+      if (now?.account.id === id && !now.busy) { now.draft = c.draft; now.picture = c.picture; soDraw(); }
+    }
+    toast(c.error || "操作失败", 5000);
+    return;
+  }
+  if (!r.ok) { soDMKeep(c); soDraw(); return; }
   if (c.picture && r.message?.picture === c.picture.id) (c.pictures || (c.pictures = {}))[c.picture.id] = c.picture.src;
   c.draft = ""; c.picture = null;
   await soDMLoad(); await soDMRead(); $("#sx_dm_text")?.focus();
 }
 async function soDMPick() {
-  const c = SO.dm?.chat;
+  const c = SO.dm?.chat, drafts = SO.dmDrafts;
   if (!c || c.busy || c.picture) return;
   const files = await soPickImage(false);
   if (!files.length || SO.dm?.chat !== c) return;
   c.busy = true;
   try {
     const pic = await soPostPicture(files[0]), r = await soServiceAPI("picture", {kind: "message", b64: pic.b64});
-    if (SO.dm?.chat !== c) return;
-    if (r.ok) c.picture = {id: r.id, src: pic.url}; else c.error = r.err;
+    if (SO.dmDrafts !== drafts) return; // (another account is signed in by now)
+    if (r.ok) {
+      // (the conversation may have been left, or opened again, during the upload: the picture is its draft's all the same)
+      const id = c.account.id, now = SO.dm?.chat;
+      drafts[id] = {draft: drafts[id]?.draft || "", picture: {id: r.id, src: pic.url}};
+      if (now?.account.id === id) now.picture = drafts[id].picture;
+    } else c.error = r.err;
   } catch (e) { c.error = e.message; }
   finally { c.busy = false; soDraw(); }
 }
@@ -3737,7 +3951,7 @@ async function soPageAction(b, e) {
     case "dmmore": return soDMRead(true);
     case "dmsend": return soDMSend();
     case "dmpick": return soDMPick();
-    case "dmpicclear": if (c && !c.busy) { c.picture = null; soDraw(); } return;
+    case "dmpicclear": if (c && !c.busy) { c.picture = null; soDMKeep(c); soDraw(); } return;
     case "dmreport": return soReport("message", b.dataset.id, "");
     case "dmblock": if (c) return soBlock(c.account.id, true); return;
     case "dmrecall": { const r = await soServiceAPI("dm/recall", {id: b.dataset.id}); if (!r.ok) { c.error = r.err; soDraw(); return; } await soDMLoad(); return soDMRead(); }
@@ -3745,7 +3959,7 @@ async function soPageAction(b, e) {
       if (!c) return;
       const r = await soServiceAPI(what === "dmaccept" ? "dm/accept" : "dm/delete", {id: c.account.id});
       if (!r.ok) { c.error = r.err; soDraw(); return; }
-      if (what === "dmdelete") d.chat = null; else { c.request = false; d.box = "inbox"; }
+      if (what === "dmdelete") { delete SO.dmDrafts[c.account.id]; d.chat = null; } else { c.request = false; d.box = "inbox"; }
       await soDMLoad(); await soUnreadLoad(); return;
     }
   }
@@ -3758,7 +3972,7 @@ document.addEventListener("submit", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id !== "sx_dm_text" || !SO.dm?.chat) return;
-  SO.dm.chat.draft = e.target.value;
+  SO.dm.chat.draft = e.target.value; soDMKeep(SO.dm.chat);
   const count = Array.from(e.target.value).length;
   $("#sx_dm_count").textContent = `${count}/1000`; $("#sx_dm_count").classList.toggle("warnc", count > 1000);
 });
@@ -3768,9 +3982,6 @@ document.addEventListener("change", e => {
   if (e.target.id === "sx_push") soPushSwitch(e.target);
   if (e.target.id?.startsWith("sx_push_")) soPushKindsSave();
 });
-document.addEventListener("keydown", e => {
-  if (e.target.id === "sx_dm_text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopImmediatePropagation(); soDMSend(); }
-}, true);
 // The unread counts are read every half minute while an account is signed in (and not at all without one); the
 // program's Windows notifications come from these readings (internal/social/notify.go). With the private messages
 // in sight they are read every five seconds, and the conversations again only when a message came in or half a
@@ -3778,7 +3989,7 @@ document.addEventListener("keydown", e => {
 let soPollTimer = 0, soPollDue = 0, soPollLast = 0, soDMAt = 0;
 document.addEventListener("scroll", e => {
   if (e.target?.id !== "sx_dm_log" || e.target.scrollTop > 60) return;
-  const c = SO.dm?.chat; if (c && c.next && !c.loading) soDMRead(true);
+  const c = SO.dm?.chat; if (c && c.next && !c.loading && !c.stuck) soDMRead(true);
 }, true);
 // the message box grows with what is typed (up to six lines); Enter sends, Shift+Enter starts a new line
 document.addEventListener("input", e => { if (e.target.id === "sx_dm_text") soGrow(e.target); });
@@ -3870,7 +4081,7 @@ function soGroupsDraw() {
 }
 async function soGroupOpen(id) {
   const back = SO.nav === "group" ? SO.group?.back : SO.nav;
-  if (SO.group?.id !== id) { SO.group = {id, data: null, posts: null}; SO.drafts.group = soNewDraft(); }
+  if (SO.group?.id !== id) { SO.group = {id, data: null, posts: null}; SO.drafts.group = soUnsent("group", id) || soNewDraft(); }
   SO.group.back = back; SO.page = null; SO.nav = "group"; closeModal(); if (S.view !== "social") setView("social");
   soDraw(); $(".main").scrollTop = 0;
   await soGroupLoad();
@@ -3890,7 +4101,7 @@ async function soGroupPosts(more) {
   if (!x?.data?.ok) return;
   if (!more || !x.posts) x.posts = {items: [], next: "", loaded: false, busy: false};
   const p = x.posts;
-  if (p.busy || more && !p.next) return;
+  if (p.busy || more && p.loaded && !p.next) return; // (nothing loaded yet: 「重试」 asks for the first page)
   p.busy = true;
   const r = await soServiceAPI("group/posts", {id: x.id, after: more ? p.next : ""});
   p.busy = false;
@@ -4113,7 +4324,7 @@ async function soAnswerMark(askId, replyId, on, btn) {
 async function soAsksLoad(more) {
   if (!more || !SO.asks || SO.asks.filter !== SO.askFilter) SO.asks = {filter: SO.askFilter, items: [], next: "", loaded: false, busy: false};
   const p = SO.asks;
-  if (p.busy || more && !p.next) return;
+  if (p.busy || more && p.loaded && !p.next) return; // (nothing loaded yet: 「重试」 asks for the first page)
   p.busy = true; SO.busy.asks = true; soDraw();
   const r = await soServiceAPI("asks", {filter: p.filter, after: more ? p.next : ""});
   p.busy = false; SO.busy.asks = !!SO.asks?.busy;

@@ -15,7 +15,9 @@ const WEB_TAB_ICON = {
   home: SO_ICON.home, explore: SO_ICON.explore, notices: SO_ICON.notices, messages: SO_ICON.messages,
   me: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
 };
-const R = { applying: false, modal: false, skip: 0, last: "", closing: 0 };
+// last: the address in the bar; under: the address of the page the open dialog lies over; closing: a dialog was closed
+// a moment ago and its step of history is still there
+const R = { applying: false, modal: false, skip: 0, last: "", under: "", closing: 0 };
 
 // ---------- the page around the community ----------
 function webFrameDraw() {
@@ -35,12 +37,12 @@ function webFrameDraw() {
   const join = $("#wjoin"); join.hidden = !!a || !SO.service?.available;
   if (!join.hidden && !join.firstChild) put(join, `<div class="wjoinin"><div class="wjointext"><b>别错过 VRChat 玩家的新鲜事</b><span>新作品、素材和 Booth 情报都在这里</span></div>
     <div class="wjoinbtns"><button class="btn wjoinlogin" data-so="acctopen" data-mode="login">登录</button><button class="btn wjoinsignup" data-so="acctopen" data-mode="signup">注册</button></div></div>`);
-  put($("#wright"), webRightHTML());
+  if (!soHold("#wright", "right", webFrameDraw)) put($("#wright"), webRightHTML()); // (an input method may be composing in its search box)
   webSideExtras();
 }
 // the number on the icon of the page added to the home screen (notices and messages not yet read)
 function webBadge(n) {
-  const k = (n.notices || 0) + (n.messages || 0) + (n.requests || 0);
+  const k = (n.notices || 0) + (n.messages || 0); // (the message requests are among the messages)
   if (webBadge.last === k || !navigator.setAppBadge) return;
   webBadge.last = k;
   (k ? navigator.setAppBadge(k) : navigator.clearAppBadge()).catch(() => {});
@@ -102,6 +104,15 @@ function webRoute() {
 function webSync() {
   if (R.applying) return;
   const route = webRoute();
+  if (R.closing) {
+    // closed onto the page under it: the dialog's step is taken back (webmodalclose). Closed by going somewhere else
+    // (a post's author, a topic, a group): the new place takes the step over, so one step back is the page under it
+    if (route === R.under) return;
+    clearTimeout(R.closing); R.closing = 0;
+    history.replaceState({ web: 1 }, "", route); window.scrollTo(0, 0);
+    R.last = route;
+    return;
+  }
   if (route === R.last) return;
   const sameDialog = R.modal && $("#modal").classList.contains("on");
   if (sameDialog) history.replaceState({ web: 1, modal: 1 }, "", route);
@@ -111,8 +122,8 @@ function webSync() {
 function webApply(hash) {
   const qr = /^#\/qr\/([A-Za-z0-9_-]{16,64})$/.exec(hash || "");
   if (qr) { history.replaceState({ web: 1 }, "", "#/"); webApply("#/"); soQROpen(qr[1]); return; } // (once: a reload does not scan again)
-  const back = /^#\/oauth\/([A-Za-z0-9_-]{16,64})$/.exec(hash || "");
-  if (back) { history.replaceState({ web: 1 }, "", "#/"); webApply("#/"); soOAuthReturn(back[1]); return; } // (back from Google or Discord: adapter.js kept the key)
+  const back = /^#\/oauth\/([A-Za-z0-9_-]{16,64})\/([A-Za-z0-9_-]{43})$/.exec(hash || "");
+  if (back) { history.replaceState({ web: 1 }, "", "#/"); webOAuthTicket(back[1], back[2]); webApply("#/"); soOAuthReturn(back[1]); return; } // (back from Google or Discord: adapter.js kept the key)
   const m = /^#\/(post|work|u|gh|search|group)\/(.+)$/.exec(hash || ""), n = /^#\/?([a-z]*)$/.exec(hash || "");
   const dm = /^#\/messages\/(requests|u[0-9a-z]{12})$/.exec(hash || ""); // (a message's notice: its conversation, or the requests)
   R.applying = true;
@@ -126,7 +137,7 @@ function webApply(hash) {
       else if (kind === "u" && /^u[0-9a-z]{12}$/.test(v)) soProfile({ id: v });
       else if (kind === "gh" && /^[A-Za-z0-9-]{1,39}$/.test(v)) soProfile({ github: v });
       else if (kind === "search") { SO.q = v.slice(0, 200); SO.nav = "search"; SO.page = null; soSearchLoad(true); }
-      else if (kind === "group" && /^g[0-9a-z]{1,24}$/i.test(v)) soGroupOpen(v);
+      else if (kind === "group" && /^b[0-9a-f]{16}$/.test(v)) soGroupOpen(v); // (as the service makes them)
       else webNav("home");
     } else if (dm) {
       webNav("messages");
@@ -140,6 +151,10 @@ function webApply(hash) {
 }
 // which provider a sign-in that comes back was started with (adapter.js keeps it with the key, for this tab)
 function webOAuthProvider(id) { try { return JSON.parse(sessionStorage.getItem("miovrca.oauth." + id) || "{}").provider || ""; } catch (_) { return ""; } }
+// the ticket a sign-in came back with, kept beside its key; a sign-in this tab did not start has none
+function webOAuthTicket(id, ticket) {
+  try { const v = JSON.parse(sessionStorage.getItem("miovrca.oauth." + id) || "null"); if (v) sessionStorage.setItem("miovrca.oauth." + id, JSON.stringify(Object.assign(v, { ticket }))); } catch (_) {}
+}
 // (the conversation's list fills in who it is with: social.js soDMLoad)
 function webDMOpen(id) { soDMStart({ id, handle: "", nickname: "" }); }
 function webNav(nav) {
@@ -161,9 +176,11 @@ window.addEventListener("popstate", () => {
 });
 document.addEventListener("webmodalopen", () => {
   if (R.applying) { R.modal = false; return; }
+  const under = R.last;
   R.modal = true; R.last = webRoute();
   // a dialog closed and another opened in one go (登录 → 扫一扫): the new one takes over the old one's step
   if (R.closing) { clearTimeout(R.closing); R.closing = 0; history.replaceState({ web: 1, modal: 1 }, "", R.last); return; }
+  R.under = under;
   history.pushState({ web: 1, modal: 1 }, "", R.last);
 });
 document.addEventListener("webmodalclose", () => {
@@ -171,14 +188,22 @@ document.addEventListener("webmodalclose", () => {
   // closed on the page: its step of history goes too (a moment later: a dialog opened at once keeps it)
   R.modal = false;
   R.closing = setTimeout(() => {
-    R.closing = 0; R.skip++; history.back();
-    setTimeout(() => { R.last = webRoute(); webFrameDraw(); }, 0);
+    // another place was chosen in it and nothing was drawn yet: that place takes the step over (webSync)
+    if (webRoute() !== R.under) { webSync(); webFrameDraw(); return; }
+    R.closing = 0; R.skip++; R.last = R.under; history.back();
+    setTimeout(webFrameDraw, 0);
   }, 0);
 });
 
 // every draw of the community also redraws the page around it and keeps the address
 const webDrawSocial = renderSocialMain;
 renderSocialMain = function () { const x = $(".sxfilters")?.scrollLeft || 0; webDrawSocial(); webFiltersKeep(x); webFrameDraw(); webSync(); };
+// a post opened in the window of another one: its address takes the place of the first one's
+const webPostOpen = soPostOpen;
+soPostOpen = function (id) { const done = webPostOpen(id); webSync(); return done; };
+// (a work opened from a post's window as well)
+const webWorkOpen = soWorkOpen;
+soWorkOpen = function (id) { const done = webWorkOpen(id); webSync(); return done; };
 // 为你推荐's filters scroll sideways on a phone: a draw keeps where the row was, and the one chosen in sight
 function webFiltersKeep(x) {
   const row = $(".sxfilters"), on = row?.querySelector(".sxfilter.on");
@@ -240,7 +265,12 @@ function webWorker() {
   navigator.serviceWorker.register("sw.js").catch(() => {});
   navigator.serviceWorker.addEventListener("message", e => {
     const d = e.data || {};
-    if (d.type === "open" && d.url) { const h = new URL(d.url).hash || "#/"; if (h !== location.hash) { history.pushState({ web: 1 }, "", h); webApply(h); } }
+    if (d.type === "open" && d.url) {
+      const u = new URL(d.url, location.href), h = u.hash || "#/";
+      // (an address of this site without a place of this page in it is a page of its own: Booth 情报一览)
+      if (u.origin === location.origin && !u.hash && u.pathname !== new URL("./", location.href).pathname) { location.href = u.href; return; }
+      if (h !== location.hash) { history.pushState({ web: 1 }, "", h); webApply(h); }
+    }
     if (d.type === "push") { soUnreadLoad(); if (SO.nav === "notices") soNoticesLoad(); if (SO.nav === "messages") soDMLoad(); }
   });
 }
@@ -253,7 +283,7 @@ function webWorker() {
   // a link to a post or a work opens it over 首页, so back leaves it for the page
   history.replaceState({ web: 1 }, "", dialog ? "#/" : hash);
   webApply(dialog ? "#/" : hash);
-  if (dialog) { webApply(hash); R.modal = true; R.last = hash; history.pushState({ web: 1, modal: 1 }, "", hash); }
+  if (dialog) { webApply(hash); R.modal = true; R.last = hash; R.under = "#/"; history.pushState({ web: 1, modal: 1 }, "", hash); }
   webHomeTip();
   webWarmTimeline();
   webWorker();

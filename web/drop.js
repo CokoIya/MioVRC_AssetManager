@@ -2,21 +2,23 @@
 // Copyright (c) 2026 天川澪 (Coko_Iya). Part of MioVRCA: https://github.com/CokoIya/MioVRC_AssetManager (terms in LICENSE.md)
 
 // Archives and unitypackages dropped anywhere onto the window go into the library (/api/import/drop keeps them in
-// the download folder and has the library pick them up). The community's composer and 照图配装 take their own
+// the download folder and has the library pick them up). The community's composer, 照图配装 and the AI's box take their own
 // drops (images) and are left alone.
 
 const DROP = { depth: 0 };
 const DROP_KINDS = /\.(zip|7z|rar|unitypackage)$/i;
 
 function dropHasFiles(e) { return !!e.dataTransfer && [...e.dataTransfer.types].includes("Files"); }
+function dropPictures(e) { const items = [...(e.dataTransfer?.items || [])].filter(i => i.kind === "file"); return !!items.length && items.every(i => /^image\//.test(i.type)); }
 // pictures dragged in while a community composer is on screen are that composer's, wherever they are dropped: the
 // one in the window when it is open, else the first in sight (the browser tells the kinds before the drop)
 function dropComposer(e) {
-  const items = [...(e.dataTransfer?.items || [])].filter(i => i.kind === "file");
-  if (!items.length || !items.every(i => /^image\//.test(i.type)) || typeof soComposeAdd !== "function") return null;
+  if (typeof soComposeAdd !== "function") return null;
+  if (!dropPictures(e)) return null;
   return document.querySelector("#modal.on [data-composer]") || (!document.querySelector("#modal.on") && document.querySelector("#grid [data-composer]")) || null;
 }
-function dropElsewhere(e) { return !!e.target.closest && !!e.target.closest("[data-composer], #lm_drop") || !!dropComposer(e); }
+// (pictures over the AI's box go with the instruction: aiimg.js takes them)
+function dropElsewhere(e) { return !!e.target.closest && (!!e.target.closest("[data-composer], #lm_drop") || !!e.target.closest(".aifoot") && dropPictures(e)) || !!dropComposer(e); }
 function dropShow(on) {
   let z = document.getElementById("dropzone");
   if (on && !z) {

@@ -5,11 +5,13 @@
 // be imported
 "use strict";
 
-const LM = { img: "", note: "", busy: false, err: "", res: null, seq: 0 };
+const LM = { img: "", note: "", busy: false, err: "", res: null, seq: 0, take: 0, proj: "" }; // proj: the project the result is of
 
 function lmOpenNow() { const m = $("#modal"); return m.classList.contains("on") && m.dataset.kind === "look"; }
 function lmOpen() {
   if (!AI.proj) return;
+  // another project: its folders and what its avatar wears are others, so the result goes (and one still on its way); the picture and the note stay
+  if (LM.proj !== AI.proj.path) Object.assign(LM, { proj: AI.proj.path, seq: LM.seq + 1, busy: false, err: "", res: null });
   const m = $("#modal");
   m.dataset.kind = "look";
   lmDraw(true);
@@ -31,8 +33,13 @@ function lmShrink(file) {
 }
 async function lmTake(file) {
   if (!file || !/^image\//.test(file.type)) { toast("请选择一张图片", 2500); return; }
-  try { LM.img = await lmShrink(file); LM.res = null; LM.err = ""; lmDraw(); } catch (e) { toast(e.message, 3000); }
+  const take = ++LM.take;
+  let img;
+  try { img = await lmShrink(file); } catch (e) { toast(e.message, 3000); return; }
+  if (take === LM.take) lmImage(img); // (else one chosen later is there already)
 }
+// another picture: a result is of the one before, also one that is still on its way
+function lmImage(img) { Object.assign(LM, { img, seq: LM.seq + 1, busy: false, err: "", res: null }); lmDraw(); }
 const LM_KINDS = [["衣服", "衣服"], ["头发", "头发"], ["配饰", "配饰"]];
 function lmDraw(fresh) {
   const m = $("#modal"); if (!fresh && !lmOpenNow()) return;
@@ -78,10 +85,13 @@ function lmDraw(fresh) {
 }
 async function lmGo() {
   if (LM.busy || !LM.img || !AI.proj) return;
-  LM.busy = true; LM.err = ""; LM.res = null; LM.note = ($("#lm_note") || {}).value || ""; lmDraw();
+  const proj = AI.proj.path, seq = ++LM.seq;
+  LM.proj = proj; LM.busy = true; LM.err = ""; LM.res = null; LM.note = ($("#lm_note") || {}).value || ""; lmDraw();
   let r;
-  try { r = await api("/api/lookmatch", { project: AI.proj.path, image: LM.img, note: LM.note }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+  try { r = await api("/api/lookmatch", { project: proj, image: LM.img, note: LM.note }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+  if (seq !== LM.seq) return; // (another picture, or opened for another project meanwhile)
   LM.busy = false;
+  if (!AI.proj || AI.proj.path !== proj) return lmDraw();
   if (r.ok) LM.res = r; else LM.err = r.err || "未能完成照图配装";
   lmDraw();
 }
@@ -93,7 +103,7 @@ document.addEventListener("click", e => {
   const what = b.dataset.lm;
   if (what === "go") return lmGo();
   if (what === "close") return closeModal();
-  if (what === "clear") { LM.img = ""; LM.res = null; LM.err = ""; return lmDraw(); }
+  if (what === "clear") { LM.take++; return lmImage(""); }
   if (what === "pick") {
     const f = b.dataset.folder; PIPE.pick[f] = !PIPE.pick[f]; PIPE.kind[f] = b.dataset.kind; PIPE.keep.add(f);
     pipeAssetsDraw(); aiRenderLive(); return lmDraw();

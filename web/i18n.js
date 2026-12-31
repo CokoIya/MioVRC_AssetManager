@@ -46,7 +46,7 @@
     const v = e.target.value;
     if (v === lang) return;
     if (I.fresh) { try { localStorage.setItem("vrclib.lang", v || "zh"); } catch (er) {} } // saved with the folders, when the first-run screen is done
-    else await api("/api/settings", { settings: Object.assign({}, S.data.settings, { lang: v }), noRescan: true });
+    else await api("/api/settings", { settings: { lang: v }, was: { lang }, noRescan: true }); // (nothing but the language)
     location.reload();
   });
   if (!lang) return;

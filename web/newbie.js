@@ -61,6 +61,7 @@ function nbOpenBaseName(name) {
 }
 function nbBasesOpen() {
   const m = $("#modal"); m.dataset.kind = "nbbases"; m.classList.remove("ocwin");
+  m._h = ""; // (another window may have filled the modal since this one was last drawn the same)
   put(m, `<div class="mhead">还没有素体</div><div class="mbody">${nbBasesHTML()}</div><div class="mfoot"><button class="btn" data-nb="close">关闭</button></div>`);
   showModal();
 }
@@ -123,7 +124,7 @@ function nbMineToggle() {
     S.shop.cats.delete("素体");
     if (NB_BASES.some(b => b.ja === S.shop.q)) { S.shop.q = ""; if (S.view === "shop") $("#q").value = ""; }
   }
-  if (S.web.open.shop) closeWeb();
+  if (S.web.open.shop) { S.web.back = null; closeWeb(); } // (the list was asked for: not back to where the page came from)
   saveUI(); renderShopSide(); shopSearch(true);
 }
 
@@ -199,7 +200,7 @@ function ocUndoHTML(p) {
     for (const f of p.folders || []) rows.push(`<li><span>所在文件夹</span><b data-i18n="off">${esc(f)}</b></li>`);
     if (p.scene) rows.push(`<li><span>场景</span><b data-i18n="off">${esc(p.scene)}</b></li>`);
   }
-  return `<div class="nbundo">${p.avatar ? `<p>模型「${esc(p.avatar)}」将还原到创建前，现在的模型保留并隐藏</p>` : ""}
+  return `<div class="nbundo">${p.avatar ? `<p>模型「${esc(p.avatar)}」将还原到创建前，现在的模型保留并隐藏</p>` : ""}${p.saves ? `<p>${esc(`随后会保存场景「${p.saves.split("/").pop().replace(/\.unity$/, "")}」，包括其中尚未保存的改动`)}</p>` : ""}
     ${p.kind === "existing" ? `<p>${esc(`将移除 ${p.count || 0} 个文件（含 .meta）`)}</p><p>${esc(`保留 ${p.keptCount || 0} 个后来修改的文件`)}</p>${(p.kept || []).length ? `<ul>${p.kept.map(f => `<li data-i18n="off">${esc(f)}</li>`).join("")}</ul>` : ""}` : ""}
     ${rows.length ? `<p>${p.kind === "project" ? "以下内容将移到回收站，并从「我的模型」中移除：" : "以下内容将移到回收站："}</p><ul>${rows.join("")}</ul>` : ""}
     ${p.needUnity ? `<p class="warnc">请先在 Unity 中打开该工程</p>` : ""}</div>`;
@@ -207,6 +208,7 @@ function ocUndoHTML(p) {
 function ocUndoDraw() {
   const u = NB.undo, m = $("#modal"); if (!u) return;
   m.dataset.kind = "ocundo"; m.classList.remove("ocwin"); // (its width is its own: nothing stays behind when Escape closes it)
+  m._h = ""; // (another window may have filled the modal since this one was last drawn the same)
   put(m, `<div class="mhead">撤销这次改动</div><div class="mbody">${ocUndoHTML(u.plan)}</div>
     <div class="mfoot"><button class="btn" data-nb="undoback">取消</button><button class="btn primary" data-nb="undogo"${NB.undoBusy || u.plan.needUnity ? " disabled" : ""}>${NB.undoBusy ? "正在撤销…" : "撤销"}</button></div>`);
   showModal();
@@ -220,7 +222,7 @@ async function ocUndoGo() {
   NB.undo = null;
   if (r.job) { NB.job = r.job; if (typeof OC !== "undefined") OC.job = r.job; }
   const m = $("#modal"); m.dataset.kind = ""; closeModal(true);
-  toast("已撤销这次改动", 4000);
+  toast(u.plan.avatar && !u.plan.saves ? "已撤销这次改动，请在 Unity 中保存场景" : "已撤销这次改动", 4000);
   if (u.plan.kind === "project") { if (typeof load === "function") load().catch(() => {}); if (S.view === "proj") loadProjects(); }
   if (typeof ocDraw === "function") ocDraw();
   nbCheckSync();

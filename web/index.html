@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="oneclick.css">
 <link rel="stylesheet" href="newbie.css">
 <link rel="stylesheet" href="ocbooth.css">
+<link rel="stylesheet" href="wishlist.css">
 <script>window.API_TOKEN = "__TOKEN__"; window.LANG = "__LANG__";</script>
 <script src="i18n.js"></script>
 </head>
@@ -54,6 +55,8 @@
     <button id="btnSettings" class="railbtn small" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </nav>
   <aside class="side" id="side"></aside>
+  <div id="sideResize" hidden role="separator" tabindex="0" aria-orientation="vertical" aria-controls="side" aria-label="筛选栏宽度"
+       title="拖动或按左右方向键调整宽度，双击或按 Enter 恢复默认宽度"></div>
   <main class="main">
     <div class="clipbar" id="clipbar" hidden></div>
     <div class="resultbar" id="resultbar"></div>
@@ -75,6 +78,7 @@
 <script src="menu.js"></script>
 <script src="palette.js"></script>
 <script src="drop.js"></script>
+<script src="sidebar.js"></script>
 <script src="app.js"></script>
 <script src="guide.js"></script>
 <script src="checkup.js"></script>

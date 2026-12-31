@@ -175,7 +175,14 @@ async function api(path, body) {
 // 快速打开: the last answer of each read the page makes when it opens stays in this browser (per account, the first
 // page only), so the next start shows it at once (web-start.js) and a page without a connection still shows what was
 // last read. An answer from the keep carries stale: true. Signing out forgets it all.
+// WEB_KEEP_MANY: the reads with an entry for each post, player or group looked at. Of these the newest WEB_KEEP_MOST of
+// each read stay, WEB_KEEP_SPACE characters together at most, so they never fill the browser's storage; the others (the
+// start's own: 首页, the notifications, the service's answer) have a few entries at most and always stay.
+// WEB_KEEP_AT holds when each was last read (an entry without a time is the oldest).
 const WEB_KEEP = ["service", "stats", "unread", "timeline", "notices", "dm", "trends", "themes", "thread", "groups", "works", "asks", "settings", "profile/posts", "handle/profile", "group", "group/posts"];
+const WEB_KEEP_MANY = ["thread", "works", "profile/posts", "handle/profile", "group", "group/posts"], WEB_KEEP_MOST = 40, WEB_KEEP_SPACE = 2000000;
+const WEB_KEEP_PRE = "miovrca.web.keep:", WEB_KEEP_AT = "miovrca.web.keepat";
+let webKeepTrimmed = false; // (once in the page's life also without a new entry: what earlier versions left goes too)
 function webKeepKey(route, body) {
   if (!WEB_KEEP.includes(route) || body.after || body.before || body.next || body.more) return "";
   let uid = "";
@@ -186,13 +193,58 @@ function webKeepKey(route, body) {
 function webKeep(key, r) {
   // (a post that headed 为你推荐 once — 精选, 运营推广 — is not kept: the next start would show it at the top again)
   if (Array.isArray(r.items) && r.items.some(it => it && it.head)) r = { ...r, items: r.items.filter(it => !(it && it.head)) };
-  try { const s = JSON.stringify(r); if (s.length < 300000) localStorage.setItem(key, s); } catch (e) {} // (full: the page works without it)
+  try {
+    const s = JSON.stringify(r), many = WEB_KEEP_MANY.includes(webKeepRoute(key));
+    if (s.length >= 300000) return;
+    if (many) {
+      const at = webKeepTimes();
+      at[key] = Math.max(Date.now(), ...Object.values(at).map(t => t + 1)); // (later than all the others, whatever the clock says)
+      webStore(WEB_KEEP_AT, JSON.stringify(at));
+    }
+    webStore(key, s);
+    if (many || !webKeepTrimmed) { webKeepTrimmed = true; webKeepTrim(); }
+  } catch (e) {} // (no storage: the page works without it)
+}
+function webKeepRoute(key) { return key.slice(WEB_KEEP_PRE.length).replace(/^[^:]*:/, "").split("?")[0]; }
+function webKeepTimes() {
+  try { const at = JSON.parse(localStorage.getItem(WEB_KEEP_AT) || "{}"); return at && typeof at === "object" ? at : {}; } catch (e) { return {}; }
+}
+// the entries of WEB_KEEP_MANY, the newest first
+function webKeepMany() {
+  const at = webKeepTimes();
+  return Object.keys(localStorage).filter(k => k.startsWith(WEB_KEEP_PRE) && WEB_KEEP_MANY.includes(webKeepRoute(k))).sort((a, b) => (at[b] || 0) - (at[a] || 0));
+}
+function webKeepTrim() {
+  const at = webKeepTimes(), left = {}, count = {};
+  let space = 0;
+  for (const k of webKeepMany()) {
+    const route = webKeepRoute(k), size = k.length + (localStorage.getItem(k) || "").length;
+    count[route] = (count[route] || 0) + 1;
+    if (count[route] > WEB_KEEP_MOST || space + size > WEB_KEEP_SPACE) { localStorage.removeItem(k); continue; }
+    space += size; left[k] = at[k] || 0;
+  }
+  webStore(WEB_KEEP_AT, JSON.stringify(left));
+}
+// webStore writes s under key; when the browser's storage is full the oldest entries go first, a few at a time, and it is
+// written again. must (the sign-in, adapter.js): in the end every kept answer goes for it. Returns whether it is written.
+function webStore(key, s, must) {
+  const write = () => { try { localStorage.setItem(key, s); return true; } catch (e) { return false; } };
+  if (write()) return true;
+  try {
+    const old = webKeepMany().reverse().filter(k => k !== key);
+    while (old.length) {
+      for (const k of old.splice(0, 5)) localStorage.removeItem(k);
+      if (write()) return true;
+    }
+    if (must) { webKeepClear(); return write(); }
+  } catch (e) {}
+  return false;
 }
 function webKept(key) {
   try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : null; } catch (e) { return null; }
 }
 function webKeepClear() {
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith("miovrca.web.keep:")) localStorage.removeItem(k); } catch (e) {}
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(WEB_KEEP_PRE) || k === WEB_KEEP_AT) localStorage.removeItem(k); } catch (e) {}
 }
 // without a connection: a line under the top says what is shown
 function webOffline(on) {

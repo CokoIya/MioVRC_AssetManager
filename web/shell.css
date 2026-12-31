@@ -5,6 +5,21 @@
 body { line-height: 1.6; }
 .main { min-width: 0; padding: var(--space-4) var(--space-5) var(--space-5); }
 .side { padding: var(--space-3) var(--space-2) var(--space-5); border-right: 0; }
+/* The handle lives outside the scrolling filter list. Borrow the main gutter, never the scrollbar. */
+#sideResize {
+  position: relative; z-index: 1; flex: 0 0 12px; margin-right: -12px;
+  display: grid; place-items: center; cursor: col-resize; touch-action: none; user-select: none;
+}
+#sideResize:has(+ .webon) { margin-right: 0; }
+#sideResize::before { content: ""; width: 3px; height: 38px; background: var(--line-hover); border-radius: 3px; }
+#sideResize:is(:hover, :focus-visible, .moving)::before { height: 56px; background: var(--accent); }
+#sideResize:is(:focus-visible, .moving) { background: var(--accent-soft); outline: none; }
+body.resizingSide, body.resizingSide * { user-select: none; cursor: col-resize; }
+#side .chip { max-width: 100%; overflow-wrap: anywhere; }
+#side .cta .btn.small { max-width: 100%; height: auto; min-height: 30px; padding-block: 4px; }
+#side .sidelinks.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#side .sidelinks.two .navitem > span { white-space: normal; overflow-wrap: anywhere; }
+#side .sideseg .segopt { padding-inline: 8px; }
 .side h3 { margin: var(--space-4) var(--space-1) var(--space-1); }
 .navitem { padding: var(--space-1); }
 .grid { gap: var(--space-4); }

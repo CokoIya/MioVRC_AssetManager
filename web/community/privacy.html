@@ -33,30 +33,31 @@
 
 <section id="zh" lang="zh-CN">
 <h1>隐私政策</h1>
-<p class="date">最后更新：2026 年 11 月 4 日</p>
+<p class="date">最后更新：2026 年 12 月 30 日</p>
 <p>MioVRCA 社区（miovrc.net，以及 MioVRCA 程序中的「社区」）由天川澪（Coko_Iya）个人运营。本政策说明社区收集哪些信息、如何使用，以及你可以如何管理它们。</p>
 
 <h2>收集的信息</h2>
 <ul>
   <li>账号：邮箱地址、昵称、用户名，以及你选择填写的简介、头像、生日和联系方式。</li>
   <li>你发布的内容：帖子、回复、作品、图片、投票和私信。</li>
-  <li>互动：关注、喜欢、书签、举报和屏蔽。</li>
+  <li>互动：关注、喜欢、书签、举报和拉黑。</li>
   <li>使用 Google 或 Discord 登录时：该平台提供的账号标识、已验证的邮箱和显示名称。</li>
   <li>开启推送通知时：浏览器为本站生成的推送地址。</li>
   <li>你看过哪些帖子：用于统计浏览量，以及精选和推广帖对每人只置顶一次。未登录时以浏览器或程序生成的随机 ID 记录，不关联账号。</li>
-  <li>MioVRCA 程序在一键改模失败时发送的步骤和错误信息，不关联账号。</li>
-  <li>你在 MioVRCA 程序中同意「帮助改进流水线」后，每次流水线或一键改模结束时发送的运行记录：各步骤的结果和耗时、出错信息、素体和素材的 Booth 编号、插件和 Unity 等版本、所用 AI 模型及其是否正常返回、你在运行中做的选择。它只带一个随机生成的匿名 ID，不关联账号，不含工程名、文件路径和日志。</li>
+  <li>MioVRCA 程序在一键改模失败时发送的失败报告：失败的步骤及其错误和提示信息、各步骤的耗时、改模篮中各件素材的类别和 Booth 编号，以及 MioVRCA、Unity 插件、Unity 和 Windows 的版本。不关联账号，不含工程名和文件路径。仅在你开启「发送匿名失败报告」（同意「帮助改进流水线」时一并开启），或在失败的结果页手动发送时才会发出。</li>
+  <li>你在 MioVRCA 程序中同意「帮助改进流水线」后，每次流水线或一键改模结束时发送的运行记录：各步骤的结果和耗时、出错信息、素体的公开名称（已知素体名或 Booth 商品标题）、素体和素材的 Booth 编号、插件和 Unity 等版本、所用 AI 模型及其是否正常返回、你在运行中做的选择。它只带一个随机生成的匿名 ID，不关联账号，不含工程名、文件路径和日志。2.1.2 及更早的版本发送的是素体在素材库中的名称或模型文件名。</li>
   <li>你在程序中点「分享给社区」时发送的实测数据和素体档案（Booth 编号、衣服和素体的名称、穿模顶点数、形态键名称、素体自带衣服的物体名和你的处理方式），与你的账号一起保存。</li>
 </ul>
 
 <h2>如何保存</h2>
 <ul>
-  <li>邮箱只以无法还原的形式和部分遮挡的形式（如 ao***@example.com）保存，用于登录和识别账号。</li>
-  <li>使用 Google 或 Discord 登录时，只保存无法还原的账号标识，用于下次登录。平台的授权在读取上述资料后即被丢弃，社区不会代你发布内容，也不会读取这些平台上的其他数据。</li>
+  <li>不保存邮箱原文，只保存由它算出的校验值和部分遮挡的形式（如 ao***@example.com），用于登录和识别账号。校验值不能直接还原成邮箱，但能访问服务器数据的人可以用它核对某个邮箱是否注册过。</li>
+  <li>使用 Google 或 Discord 登录时，只保存由平台账号标识算出的校验值（与邮箱的校验值性质相同），用于下次登录。平台的授权在读取上述资料后即被丢弃，社区不会代你发布内容，也不会读取这些平台上的其他数据。</li>
   <li>私信保存在服务器上，未采用端到端加密。管理员仅在处理举报时查看被举报的消息及前后少量上下文。</li>
-  <li>访问时的网络地址用于防止滥用。连接出错时，它可能出现在服务器的系统日志中，仅用于排查故障。</li>
-  <li>运行记录保存 90 天。在程序中「重置匿名 ID」时，旧 ID 的运行记录会被删除。</li>
+  <li>访问时的网络地址用于防止滥用。请求验证码时，由它算出的校验值保存 24 小时，用于限制次数。连接出错时，网络地址可能出现在服务器的系统日志中，仅用于排查故障。</li>
+  <li>运行记录保存 90 天，失败报告保存 180 天（最多保留最近 5000 份）。在程序中「重置匿名 ID」时，旧 ID 的运行记录会被删除。</li>
   <li>服务器位于日本。</li>
+  <li>服务器每天备份一次，备份最多保存 30 天。为防服务器损坏，运营者自己的电脑上另有一份副本：每日备份最多保存 30 天，运行记录、失败报告等数据文件最多保存 7 天，图片在服务器上删除后最多再保存 30 天。无法连接服务器期间，最近一份副本会保留到恢复连接。</li>
 </ul>
 
 <h2>谁能看到</h2>
@@ -70,7 +71,7 @@
 <ul>
   <li>提供登录、发帖、私信和通知等社区功能，发送登录验证码。</li>
   <li>防止垃圾信息和滥用，处理举报。</li>
-  <li>汇总运行记录、实测数据和素体档案，找出常见错误和缓慢的步骤，改进流水线和一键改模。公开的只有不含账号和匿名 ID 的统计数字（例如各 AI 模型的正常返回率、各步骤的常见耗时、各件商品已一键穿上的人数）。</li>
+  <li>汇总运行记录、实测数据和素体档案，找出常见错误和缓慢的步骤，改进流水线和一键改模。公开的有不含账号和匿名 ID 的统计数字（例如各 AI 模型的正常返回率、各步骤的常见耗时、各件商品已一键穿上的人数），以及玩家分享的实测数据和素体档案（包括其中的名称，不显示账号）。</li>
   <li>不出售个人信息，不投放广告，不使用第三方统计或跟踪。</li>
 </ul>
 
@@ -80,7 +81,9 @@
   <li>推送通知经由浏览器厂商的推送服务（如 Google、Apple、Mozilla）送达。</li>
   <li>Google 和 Discord 仅在你选择用它们登录或关联时使用。</li>
   <li>点击「翻译帖子」时，帖子文字会发送给翻译服务（DeepL、Microsoft 或 MyMemory）；选择 AI 翻译时，发送给你选择的 AI 服务商。网页中填写的 API Key 只保存在你的浏览器中，经服务器转发时不会被保存。</li>
+  <li>在程序中使用百度网盘「高速下载」时，授权和之后的续期经社区服务器转交给百度。服务器不保存登录凭证，也不写入日志；凭证加密保存在你自己的电脑上，文件直接从百度下载。</li>
   <li>Booth 等外部链接由对应网站处理。</li>
+  <li>通过 GitHub 发布的作品：没有上传头像的作者，头像由浏览器或程序直接从 GitHub 读取；程序还可能从 GitHub 或 jsDelivr 读取作品仓库。「Booth 新作与打折汇总」页面的商品图片直接从 Booth 读取。这些网站会收到你的网络地址。</li>
 </ul>
 
 <h2>浏览器本地存储</h2>
@@ -90,7 +93,7 @@
 <ul>
   <li>在「设置」中修改资料、更换邮箱、关联或取消关联 Google 和 Discord、导出数据、关闭推送通知。</li>
   <li>在 MioVRCA 程序的「设置 → 隐私」中关闭「帮助改进流水线」，或重置匿名 ID 以删除已上送的运行记录。</li>
-  <li>在「设置」中注销账号：7 天内重新登录可以撤销；之后账号及其帖子、作品、私信和互动记录会被删除，用户名保留 30 天以防被冒用。服务器的每日备份最多保存 30 天，期满后不再包含这些数据。</li>
+  <li>在「设置」中注销账号：7 天内重新登录可以撤销；之后账号及其帖子、作品、私信和互动记录会被删除，用户名保留 30 天以防被冒用。备份（包括运营者电脑上的副本）最多保存 30 天，期满后不再包含这些数据。</li>
 </ul>
 
 <h2>联系</h2>
@@ -102,7 +105,7 @@
 
 <section id="en" lang="en">
 <h1>Privacy Policy</h1>
-<p class="date">Last updated: November 4, 2026</p>
+<p class="date">Last updated: December 30, 2026</p>
 <p>The MioVRCA community (miovrc.net, and Community in the MioVRCA app) is run by an individual, 天川澪 (Coko_Iya). This policy explains what the community collects, how it is used, and how you can manage it.</p>
 
 <h2>What we collect</h2>
@@ -113,19 +116,20 @@
   <li>If you sign in with Google or Discord: the account identifier, verified email and display name that service provides.</li>
   <li>If you turn on push notifications: the push address your browser creates for this site.</li>
   <li>Which posts you have seen: to count views, and to show featured and promoted posts at the top only once per person. Signed out, a random ID your browser or the program creates is used; it is not linked to an account.</li>
-  <li>The step and error the MioVRCA app sends when a one-click avatar build fails, not tied to any account.</li>
-  <li>If you agree to “Help improve the pipeline” in the MioVRCA app: a run report sent when each pipeline or one-click run ends — each step's result and time, the error if any, the Booth item numbers of the base and assets, the plugin, Unity and other versions, the AI model used and whether it answered, and the choices you made during the run. It carries only a randomly generated anonymous ID, is not tied to any account, and contains no project names, file paths or logs.</li>
+  <li>The failure report the MioVRCA app sends when a one-click avatar build fails: the failed step with its error and message, the time of each step, the category and Booth item number of each asset in the modding basket, and the versions of MioVRCA, its Unity plugin, Unity and Windows. It is not tied to any account and contains no project names or file paths. It is sent only if you turned on “Send anonymous failure reports” (also turned on when you agree to “Help improve the pipeline”), or sent it yourself from the failed result.</li>
+  <li>If you agree to “Help improve the pipeline” in the MioVRCA app: a run report sent when each pipeline or one-click run ends — each step's result and time, the error if any, the base's public name (a known base name or the title of its Booth item), the Booth item numbers of the base and assets, the plugin, Unity and other versions, the AI model used and whether it answered, and the choices you made during the run. It carries only a randomly generated anonymous ID, is not tied to any account, and contains no project names, file paths or logs. Versions up to 2.1.2 send the base's name in your library or the model's file name instead.</li>
   <li>Measured fits and base profiles you send with “Share with the community” in the app (Booth item numbers, outfit and base names, clipping vertex counts, blendshape names, the names of a base's own clothing objects and what you chose for them), kept with your account.</li>
 </ul>
 
 <h2>How it is kept</h2>
 <ul>
-  <li>Your email is kept only in a form that cannot be turned back into the address, and in a masked form (such as ao***@example.com), for signing in and recognising your account.</li>
-  <li>For Google or Discord sign-in, only an identifier that cannot be reversed is kept, to sign you in next time. The service's authorization is discarded once the details above are read: the community never posts for you or reads anything else from those services.</li>
+  <li>Your email address itself is not kept: only a check value calculated from it and a masked form (such as ao***@example.com), for signing in and recognising your account. The value cannot be turned back into the address directly, but someone with access to the server's data could use it to check whether a given address is registered.</li>
+  <li>For Google or Discord sign-in, only a check value calculated from your identifier there is kept (of the same kind as the one for the email address), to sign you in next time. The service's authorization is discarded once the details above are read: the community never posts for you or reads anything else from those services.</li>
   <li>Direct messages are stored on the server and are not end-to-end encrypted. The administrator sees a reported message, with a few messages around it, only when handling the report.</li>
-  <li>Network addresses are used to prevent abuse. When a connection fails, one may appear in the server's system log, which is used only to troubleshoot.</li>
-  <li>Run reports are kept for 90 days. Resetting the anonymous ID in the app deletes the reports of the old ID.</li>
+  <li>Network addresses are used to prevent abuse. When a sign-in code is requested, a check value calculated from the address is kept for 24 hours to limit the number of requests. When a connection fails, an address may appear in the server's system log, which is used only to troubleshoot.</li>
+  <li>Run reports are kept for 90 days, and failure reports for 180 days (at most the newest 5,000). Resetting the anonymous ID in the app deletes the run reports of the old ID.</li>
   <li>The server is in Japan.</li>
+  <li>The server is backed up once a day, and a backup is kept for at most 30 days. In case the server is lost, a copy is also kept on the operator's own computer: daily backups for at most 30 days, data files such as run and failure reports for at most 7 days, and pictures for at most 30 days after they are deleted from the server. While the server cannot be reached, the most recent copy is kept until it can be.</li>
 </ul>
 
 <h2>Who can see what</h2>
@@ -139,7 +143,7 @@
 <ul>
   <li>To provide sign-in, posting, messages and notifications, and to send sign-in codes.</li>
   <li>To prevent spam and abuse, and to handle reports.</li>
-  <li>To find common errors and slow steps from run reports, measured fits and base profiles, and improve the pipeline and one-click builds. Only statistics without accounts or anonymous IDs are made public (such as each AI model's success rate, typical step times, and how many players put an item on with one click).</li>
+  <li>To find common errors and slow steps from run reports, measured fits and base profiles, and improve the pipeline and one-click builds. What is made public are statistics without accounts or anonymous IDs (such as each AI model's success rate, typical step times, and how many players put an item on with one click), and the measured fits and base profiles players share, with the names in them but without their accounts.</li>
   <li>Personal information is never sold. There are no ads, no third-party analytics and no tracking.</li>
 </ul>
 
@@ -149,7 +153,9 @@
   <li>Push notifications are delivered through the browser vendor's push service (such as Google, Apple or Mozilla).</li>
   <li>Google and Discord are used only when you choose to sign in with them or link them.</li>
   <li>When you choose Translate post, the post's text is sent to a translation service (DeepL, Microsoft or MyMemory), or to the AI provider you picked if you chose AI translation. An API key entered on the site stays in your browser and is not kept when the server passes it on.</li>
+  <li>If you use Baidu Netdisk “High-speed downloads” in the app, the authorization and its later renewals pass through the community server to Baidu. The server neither keeps the sign-in credentials nor writes them to its logs; they are stored encrypted on your own computer, and files are downloaded directly from Baidu.</li>
   <li>Links to Booth and other sites are handled by those sites.</li>
+  <li>Works published through GitHub: the avatar of an author who has not uploaded one is loaded directly from GitHub by your browser or the app, and the app may also read the works' repository from GitHub or jsDelivr. Item pictures on the Booth round-up pages are loaded directly from Booth. Those sites receive your network address.</li>
 </ul>
 
 <h2>Browser storage</h2>
@@ -159,7 +165,7 @@
 <ul>
   <li>In Settings you can edit your profile, change your email, link or unlink Google and Discord, export your data and turn off push notifications.</li>
   <li>In the MioVRCA app, Settings → Privacy turns off “Help improve the pipeline”, or resets the anonymous ID to delete the run reports already sent.</li>
-  <li>You can delete your account in Settings. Signing in within 7 days cancels the deletion; after that, the account and its posts, works, messages and interactions are deleted, and the username is held for 30 days so no one can impersonate you. Daily server backups are kept for at most 30 days, after which they no longer contain this data.</li>
+  <li>You can delete your account in Settings. Signing in within 7 days cancels the deletion; after that, the account and its posts, works, messages and interactions are deleted, and the username is held for 30 days so no one can impersonate you. Backups, including the copy on the operator's computer, are kept for at most 30 days, after which they no longer contain this data.</li>
 </ul>
 
 <h2>Contact</h2>
@@ -171,7 +177,7 @@
 
 <section id="ja" lang="ja">
 <h1>プライバシーポリシー</h1>
-<p class="date">最終更新：2026 年 11 月 4 日</p>
+<p class="date">最終更新：2026 年 12 月 30 日</p>
 <p>MioVRCA コミュニティ（miovrc.net、および MioVRCA アプリの「コミュニティ」）は、天川澪（Coko_Iya）が個人で運営しています。本ポリシーでは、コミュニティが収集する情報、その利用方法、および管理方法について説明します。</p>
 
 <h2>収集する情報</h2>
@@ -182,19 +188,20 @@
   <li>Google または Discord でログインした場合：そのサービスが提供するアカウント識別子、確認済みのメールアドレス、表示名。</li>
   <li>プッシュ通知をオンにした場合：ブラウザがこのサイト用に作成するプッシュ通知の宛先。</li>
   <li>閲覧した投稿：閲覧数の集計と、注目・プロモーション投稿を一人につき一度だけ先頭に表示するために使います。ログインしていない場合は、ブラウザまたはアプリが生成するランダムな ID で記録し、アカウントとは結び付きません。</li>
-  <li>MioVRCA アプリでワンクリック改変が失敗したときに送信される工程とエラー（アカウントとは結び付きません）。</li>
-  <li>MioVRCA アプリで「パイプラインの改善に協力」に同意した場合、パイプラインやワンクリック改変が終わるたびに送信される実行記録：各工程の結果と所要時間、エラー、素体と素材の Booth 商品番号、プラグインや Unity などのバージョン、使用した AI モデルと正常に応答したか、実行中にあなたが選んだ内容。ランダムに生成された匿名 ID のみを含み、アカウントとは結び付かず、プロジェクト名、ファイルパス、ログは含みません。</li>
+  <li>MioVRCA アプリでワンクリック改変が失敗したときに送信される失敗レポート：失敗した工程とそのエラーやメッセージ、各工程の所要時間、改変かごに入れた各素材の種類と Booth 商品番号、MioVRCA、Unity プラグイン、Unity、Windows のバージョン。アカウントとは結び付かず、プロジェクト名やファイルパスは含みません。「匿名の失敗レポートを送信」をオンにした場合（「パイプラインの改善に協力」に同意すると同時にオンになります）、または失敗した結果の画面から自分で送信した場合にのみ送られます。</li>
+  <li>MioVRCA アプリで「パイプラインの改善に協力」に同意した場合、パイプラインやワンクリック改変が終わるたびに送信される実行記録：各工程の結果と所要時間、エラー、素体の公開名（既知の素体名または Booth の商品名）、素体と素材の Booth 商品番号、プラグインや Unity などのバージョン、使用した AI モデルと正常に応答したか、実行中にあなたが選んだ内容。ランダムに生成された匿名 ID のみを含み、アカウントとは結び付かず、プロジェクト名、ファイルパス、ログは含みません。2.1.2 以前のバージョンでは、ライブラリ内の素体名またはモデルのファイル名が送信されます。</li>
   <li>アプリの「コミュニティに共有」で送信する実測データと素体プロファイル（Booth 商品番号、衣装と素体の名前、貫通した頂点数、シェイプキー名、素体付属の衣装のオブジェクト名とその扱い）。アカウントと一緒に保存されます。</li>
 </ul>
 
 <h2>保存方法</h2>
 <ul>
-  <li>メールアドレスは、元に戻せない形式と一部を伏せた形式（例：ao***@example.com）でのみ保存し、ログインとアカウントの識別に使います。</li>
-  <li>Google または Discord でのログインでは、元に戻せない識別子のみを保存し、次回のログインに使います。各サービスの認可は上記の情報を読み取った後に破棄され、コミュニティがあなたの代わりに投稿したり、他のデータを読み取ったりすることはありません。</li>
+  <li>メールアドレスそのものは保存せず、そこから計算した照合用の値と一部を伏せた形式（例：ao***@example.com）のみを保存し、ログインとアカウントの識別に使います。この値からアドレスを直接復元することはできませんが、サーバーのデータにアクセスできる人は、特定のアドレスが登録されているかどうかを照合できます。</li>
+  <li>Google または Discord でのログインでは、各サービスのアカウント識別子から計算した照合用の値（メールアドレスの場合と同じ性質のもの）のみを保存し、次回のログインに使います。各サービスの認可は上記の情報を読み取った後に破棄され、コミュニティがあなたの代わりに投稿したり、他のデータを読み取ったりすることはありません。</li>
   <li>DM はサーバーに保存され、エンドツーエンド暗号化はされていません。管理者は通報を処理する場合に限り、通報されたメッセージとその前後の数件を確認します。</li>
-  <li>アクセス時のネットワークアドレスは不正利用の防止に使います。接続エラーの際にサーバーのシステムログに残ることがありますが、障害の調査にのみ使います。</li>
-  <li>実行記録は 90 日間保存します。アプリで匿名 ID をリセットすると、古い ID の実行記録は削除されます。</li>
+  <li>アクセス時のネットワークアドレスは不正利用の防止に使います。ログイン用コードの請求時には、そこから計算した照合用の値を回数制限のために 24 時間保存します。接続エラーの際にアドレスがサーバーのシステムログに残ることがありますが、障害の調査にのみ使います。</li>
+  <li>実行記録は 90 日間、失敗レポートは 180 日間（最新の 5,000 件まで）保存します。アプリで匿名 ID をリセットすると、古い ID の実行記録は削除されます。</li>
   <li>サーバーは日本にあります。</li>
+  <li>サーバーは 1 日 1 回バックアップし、バックアップは最長 30 日間保存します。サーバーの故障に備えて、運営者本人の PC にも複製を保管しています。日次バックアップは最長 30 日間、実行記録や失敗レポートなどのデータファイルは最長 7 日間、画像はサーバーから削除された後最長 30 日間保存します。サーバーに接続できない間は、最新の複製を接続が回復するまで保管します。</li>
 </ul>
 
 <h2>公開範囲</h2>
@@ -208,7 +215,7 @@
 <ul>
   <li>ログイン、投稿、DM、通知などの機能の提供、およびログイン用コードの送信。</li>
   <li>スパムや不正利用の防止、通報への対応。</li>
-  <li>実行記録、実測データ、素体プロファイルを集計し、よくあるエラーや時間のかかる工程を見つけて、パイプラインとワンクリック改変を改善するため。公開するのはアカウントや匿名 ID を含まない統計のみです（各 AI モデルの正常応答率、工程ごとの一般的な所要時間、商品ごとのワンクリック着用者数など）。</li>
+  <li>実行記録、実測データ、素体プロファイルを集計し、よくあるエラーや時間のかかる工程を見つけて、パイプラインとワンクリック改変を改善するため。公開するのは、アカウントや匿名 ID を含まない統計（各 AI モデルの正常応答率、工程ごとの一般的な所要時間、商品ごとのワンクリック着用者数など）と、プレイヤーが共有した実測データと素体プロファイル（含まれる名前も公開されますが、アカウントは表示しません）です。</li>
   <li>個人情報を販売することはなく、広告、外部の解析ツール、トラッキングは使用しません。</li>
 </ul>
 
@@ -218,7 +225,9 @@
   <li>プッシュ通知はブラウザ提供元のプッシュサービス（Google、Apple、Mozilla など）を通じて届きます。</li>
   <li>Google と Discord は、ログインまたは連携を選んだ場合にのみ使います。</li>
   <li>「投稿を翻訳」を押すと、投稿の文章が翻訳サービス（DeepL、Microsoft、MyMemory のいずれか）に、AI 翻訳を選んだ場合は選んだ AI サービスに送られます。サイトで入力した API キーはブラウザ内にのみ保存され、サーバーが転送する際にも保存されません。</li>
+  <li>アプリで Baidu Netdisk の「高速ダウンロード」を使う場合、認可とその後の更新はコミュニティのサーバーを経由して Baidu に送られます。サーバーはログイン情報を保存せず、ログにも記録しません。ログイン情報はあなたの PC に暗号化して保存され、ファイルは Baidu から直接ダウンロードされます。</li>
   <li>Booth などへのリンク先は、それぞれのサイトが取り扱います。</li>
+  <li>GitHub で公開された作品：アイコンを登録していない作者のアイコンは、ブラウザまたはアプリが GitHub から直接読み込みます。アプリは作品のリポジトリを GitHub または jsDelivr から読み込むこともあります。「Booth 新作・セール衣装まとめ」ページの商品画像は Booth から直接読み込みます。これらのサイトには、お使いのネットワークアドレスが伝わります。</li>
 </ul>
 
 <h2>ブラウザのローカルストレージ</h2>
@@ -228,7 +237,7 @@
 <ul>
   <li>「設定」から、プロフィールの編集、メールアドレスの変更、Google と Discord の連携と解除、データのエクスポート、プッシュ通知のオフができます。</li>
   <li>MioVRCA アプリの「設定 → プライバシー」で「パイプラインの改善に協力」をオフにしたり、匿名 ID をリセットして送信済みの実行記録を削除したりできます。</li>
-  <li>「設定」からアカウントを削除できます。7 日以内に再びログインすると取り消せます。それ以降はアカウントとその投稿、作品、DM、やり取りの記録が削除され、なりすまし防止のためユーザー名は 30 日間確保されます。サーバーの日次バックアップは最長 30 日間保存され、期限後はこれらのデータを含みません。</li>
+  <li>「設定」からアカウントを削除できます。7 日以内に再びログインすると取り消せます。それ以降はアカウントとその投稿、作品、DM、やり取りの記録が削除され、なりすまし防止のためユーザー名は 30 日間確保されます。バックアップ（運営者の PC にある複製を含む）は最長 30 日間保存され、期限後はこれらのデータを含みません。</li>
 </ul>
 
 <h2>お問い合わせ</h2>

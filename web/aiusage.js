@@ -110,9 +110,11 @@ function aiUsageCell(u) {
 }
 function aiPriceHTML(p) {
   if (!p) return `<span class="muted">未设置价格</span>`;
-  const s = v => fmtMoney1(p.currency, v).replace(/\.?0+$/, "");
+  const s = v => fmtMoney1(p.currency, v).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""); // (zeros after the point only)
   return `<span class="pr"><span>输入（缓存未命中）</span> ${s(p.in)}</span><span class="pr"><span>输入（缓存命中）</span> ${s(p.hit)}</span><span class="pr"><span>输出</span> ${s(p.out)}</span>${p.peak ? `<span class="pr muted"><span>高峰时段</span> ×${p.peak}</span>` : ""}`;
 }
+// Each part of the window is drawn again only when it changed: what is typed in another part, and the caret, stays.
+function aiUsagePart(id, html) { const el = $("#aiu_" + id), refocus = focusMark(el); if (put(el, html)) refocus(); }
 function aiUsageDraw() {
   if (!aiUsageOpenNow() || !AIU.r) return;
   const r = AIU.r, ms = r.models || [];
@@ -132,19 +134,20 @@ function aiUsageDraw() {
     <td class="prices">${m.plan ? `<span class="muted">ChatGPT 套餐额度</span><div class="sub"><button class="linkbtn" data-link="gptusage">管理用量</button></div>`
       : `${aiPriceHTML(m.price)}<div class="sub">${m.price ? (m.builtin ? `<span>官方价格</span>` : `<span>自定义价格</span>`) : ""}<button class="linkbtn" data-aiu="edit" data-i="${i}">${m.price ? "修改" : "设置价格"}</button></div>`}</td></tr>`).join("");
   const since = r.since ? new Date(r.since * 1000).toLocaleDateString() : "";
-  $("#modal").innerHTML = `<div class="mhead">AI 用量与花费</div><div class="mbody aiuse">
+  if (!$("#aiu_limit")) $("#modal").innerHTML = `<div class="mhead">AI 用量与花费</div><div class="mbody aiuse"><div id="aiu_top"></div><div id="aiu_price"></div><div id="aiu_limit"></div><div id="aiu_eval"></div><div id="aiu_end"></div></div><div class="mfoot" id="aiu_foot"></div>`;
+  aiUsagePart("top", `
     ${bal}
     ${ms.length ? `<table class="atable"><thead><tr><th>模型</th><th class="r">今日</th><th class="r">本月</th><th class="r">累计</th><th>价格（每百万 tokens）</th></tr></thead><tbody>${rows}</tbody></table>`
-      : `<div class="aiempty">尚无用量记录。使用 AI 运行流水线后，将在这里按模型统计。</div>`}
-    ${aiPriceFormHTML()}
-    <div class="aibudget"><label for="aiu_budget"><span>单次运行上限</span></label><input id="aiu_budget" type="number" min="0" step="0.1" value="${r.budget ? +(r.budget / 1e6).toFixed(2) : 0}" inputmode="decimal"><span><span>百万 tokens</span></span>
-      <button class="btn small" data-aiu="budget">保存</button><span class="hint2"><span>一次运行用到上限时先暂停，询问是否继续；0 表示不限。</span></span></div>
-    ${aiEvalHTML()}
-    <p class="hint">费用仅为估算，以服务商账单为准。</p>
+      : `<div class="aiempty">尚无用量记录。使用 AI 运行流水线后，将在这里按模型统计。</div>`}`);
+  aiUsagePart("price", aiPriceFormHTML());
+  aiUsagePart("limit", `<div class="aibudget"><label for="aiu_budget"><span>单次运行上限</span></label><input id="aiu_budget" type="number" min="0" step="0.1" value="${r.budget ? +(r.budget / 1e6).toFixed(2) : 0}" inputmode="decimal"><span><span>百万 tokens</span></span>
+      <button class="btn small" data-aiu="budget">保存</button><span class="hint2"><span>一次运行用到上限时先暂停，询问是否继续；0 表示不限。</span></span></div>`);
+  aiUsagePart("eval", aiEvalHTML());
+  aiUsagePart("end", `<p class="hint">费用仅为估算，以服务商账单为准。</p>
     ${ms.some(m => m.plan) ? `` : ""}
     ${r.pricesNote ? `<p class="hint">${esc(r.pricesNote)}</p>` : ""}
-    ${since ? `<p class="hint"><span>统计开始于</span> ${esc(since)}</p>` : ""}
-  </div><div class="mfoot">${ms.length ? `<button class="btn ghost" data-aiu="clear">清零统计</button>` : ""}<span class="spacer"></span><button class="btn" data-m="close">关闭</button></div>`;
+    ${since ? `<p class="hint"><span>统计开始于</span> ${esc(since)}</p>` : ""}`);
+  aiUsagePart("foot", `${ms.length ? `<button class="btn ghost" data-aiu="clear">清零统计</button>` : ""}<span class="spacer"></span><button class="btn" data-m="close">关闭</button>`);
 }
 // the price of one model, as the player gives it (per million tokens)
 function aiPriceFormHTML() {
@@ -184,6 +187,7 @@ async function aiUsageAct(el) {
     let r;
     try { r = await api("/api/ai/usage/budget", { tokens: Math.round(v * 1e6) }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
     if (!r.ok) { toast(r.err || "保存失败", 4000); return; }
+    const lim = $("#aiu_limit"); if (lim) lim._h = null; // (an emptied field shows what was saved)
     AIU.r = r; aiUsageDraw(); toast(v ? "已保存上限" : "已取消上限");
     return;
   }

@@ -16,7 +16,8 @@ const SV = {
   job: "", gen: null, directing: false, status: null, polling: 0, edit: null, E: null, sources: {}, res: {}, resVer: 0, notes: [], editSeq: 0, checkT: 0,
   undo: [], redo: [], sel: "", pollFails: 0, pollSeq: 0, starting: false, lastAction: "", lastShots: [], checkErr: "", menuSeq: 0,
   play: { on: false, t: 0, t0: 0, raf: 0 }, audio: null, audition: false,
-  exp: null, quality: "high", dir: "", saved: [], pics: { cover: true, thumb: true, booth: false, boothScenes: new Set(), from: "title" },
+  // exp: the export that runs or ran last, with its project; savedOf: project → the files saved for it
+  exp: null, quality: "high", dir: "", saved: [], savedOf: {}, pics: { cover: true, thumb: true, booth: false, boothScenes: new Set(), from: "title" },
   copy: null, copyBusy: false, copyLangs: new Set(), copyTab: "bilibili", look: null, qr: new Map(),
 };
 const SV_STEPS = ["素材", "音乐", "风格", "分镜", "拍摄", "预览", "导出"];
@@ -91,7 +92,7 @@ function svReset(project) {
   clearTimeout(SV.checkT); clearTimeout(SV.polling); SV.editSeq++; SV.menuSeq++; SV.pollSeq++;
   if (SV.music && SV.music.url) URL.revokeObjectURL(SV.music.url);
   Object.assign(SV, { project, step: 0, menu: null, music: null, musicErr: "", job: "", gen: null, directing: false, status: null, edit: null, E: null, sources: {}, res: {},
-    notes: [], undo: [], redo: [], sel: "", saved: [], copy: null, look: null, starting: false, lastAction: "", lastShots: [], checkErr: "", pollFails: 0 });
+    notes: [], undo: [], redo: [], sel: "", saved: SV.savedOf[project] || (SV.savedOf[project] = []), copy: null, copyBusy: false, look: null, starting: false, lastAction: "", lastShots: [], checkErr: "", pollFails: 0 });
   SV.pick = { use: new Map(), poses: new Set(["stand"]), light: "studio" };
 }
 // the avatar's switches and poses (Unity), what it wears, where videos go, whether the AI can direct
@@ -463,7 +464,7 @@ async function svDirect(template = false) {
   if (!r.ok) { SV.directing = false; toast(r.err || "无法开始编排", 4000); svRender(); return; }
   if (r.note) toast(r.note, 4000);
   Object.assign(SV, { job: r.job, gen: null, directing: true, status: { busy: "direct", progress: { what: r.mode === "ai" ? "direct" : "template" }, steps: [] },
-    edit: null, E: null, notes: [], undo: [], redo: [], sel: "", look: null, copy: null, checkErr: "", anSent: mu ? mu.an : null });
+    edit: null, E: null, notes: [], undo: [], redo: [], sel: "", look: null, copy: null, copyBusy: false, checkErr: "", anSent: mu ? mu.an : null });
   svGo(3);
   svPoll();
 }
@@ -553,6 +554,7 @@ function svDirectorHTML() {
 // ---------- the sources: pictures the backend names, loaded once ----------
 function svSources(src) {
   SV.sources = src || {};
+  const all = SV.res; // (the pictures of this project, also when another one is opened before they have loaded: an export may use them)
   for (const [key, s] of Object.entries(SV.sources)) {
     const sig = JSON.stringify([s.url, s.urls, s.frames, s.cols]);
     const have = SV.res[key];
@@ -560,8 +562,8 @@ function svSources(src) {
     // (a picture taken again: the old one stays on screen until the new one is there)
     const r = { sig, w: s.w, h: s.h, box: s.box, face: s.face, label: s.label, alpha: s.alpha, state: "loading" };
     if (have && have.state === "ok") have.next = sig; else SV.res[key] = r;
-    svLoadSource(r, s).then(() => { r.state = "ok"; if (SV.res[key] === have && have.next === sig || SV.res[key] === r) SV.res[key] = r; SV.resVer++; svRedrawSoon(); },
-      () => { r.state = "error"; if (SV.res[key] === r) svRedrawSoon(); else if (have) have.next = ""; });
+    svLoadSource(r, s).then(() => { r.state = "ok"; if (have && all[key] === have && have.next === sig || all[key] === r) all[key] = r; SV.resVer++; svRedrawSoon(); },
+      () => { r.state = "error"; if (all[key] === r) svRedrawSoon(); else if (have) have.next = ""; });
   }
   for (const k of Object.keys(SV.res)) if (!SV.sources[k]) delete SV.res[k];
 }
@@ -1008,7 +1010,7 @@ function svSeek(t) {
 // the vision check: the middle of each scene drawn small, sent to the AI with the edit
 async function svLook() {
   const E = SV.E, SC = svSC();
-  SV.look = { busy: true }; svRender();
+  const job = SV.job, look = SV.look = { busy: true }; svRender(); // (another project or a new plan puts something else in its place)
   let mids = SC.midpoints(E);
   if (mids.length > 8) mids = Array.from({ length: 8 }, (_, k) => mids[Math.round(k * (mids.length - 1) / 7)]);
   // JPEG, 768 px on the long side, quality 0.8; the whole request under the program's 4 MB (a frame that would pass it
@@ -1028,8 +1030,10 @@ async function svLook() {
       }
     }
     if (!frames.length) throw new Error("画面太大");
-  } catch (e) { SV.look = { err: "无法生成画面：" + (e && e.message || e) }; if (svOpenNow() && SV.step === 5) svRender(); return; }
-  const r = await svApi("/api/studio/look", { job: SV.job, frames });
+  } catch (e) { if (SV.look !== look) return; SV.look = { err: "无法生成画面：" + (e && e.message || e) }; if (svOpenNow() && SV.step === 5) svRender(); return; }
+  if (SV.look !== look) return;
+  const r = await svApi("/api/studio/look", { job, frames });
+  if (SV.look !== look) return;
   SV.look = r.ok ? { text: r.summary || "", notes: (r.issues || []).map(x => ({ scene: x.scene, at: x.at, note: x.text })), model: r.model || "" } : { err: r.err || "检查失败" };
   if (svOpenNow() && SV.step === 5) svRender();
 }
@@ -1039,8 +1043,9 @@ function svCanLook() { const v = SV.menu && SV.menu.ai && SV.menu.ai.vision; ret
 // ---------- 7 导出 ----------
 function svExportHTML() {
   const E = SV.E; if (!E) return "";
-  const x = SV.exp, busy = x && x.busy, pics = SV.pics;
-  const prog = x ? (x.busy ? `<div class="svbar"><i id="sv_xbar" style="width:${Math.round((x.p || 0) * 100)}%"></i></div><div class="svxrow"><span id="sv_xtext">${esc(x.text || "正在准备…")}</span><span class="spacer"></span><button class="btn small" data-sv="xcancel">取消</button></div>`
+  const last = SV.exp, busy = last && last.busy, x = busy || last && last.project === SV.project ? last : null, pics = SV.pics;
+  const other = busy && x.project !== SV.project ? `<p class="svhint">正在导出工程「${esc(rootLabel(x.project))}」，完成后才能开始新的导出。</p>` : "";
+  const prog = x ? (x.busy ? other + `<div class="svbar"><i id="sv_xbar" style="width:${Math.round((x.p || 0) * 100)}%"></i></div><div class="svxrow"><span id="sv_xtext">${esc(x.text || "正在准备…")}</span><span class="spacer"></span><button class="btn small" data-sv="xcancel">取消</button></div>`
     : x.err ? `<p class="err small">${esc(x.err)}</p>` : "") : "";
   const saved = SV.saved.length ? `<ul class="svsaved">${SV.saved.map((s, i) => `<li><span>${esc(s.what)}</span><span class="path" data-i18n="off" title="${esc(s.path)}">${esc(s.path)}</span><button class="btn small" data-svopen="${i}">打开</button><button class="btn small" data-svfolder="${i}">所在文件夹</button></li>`).join("")}</ul>` : "";
   const mids = svSC().midpoints(E);
@@ -1056,7 +1061,7 @@ function svExportHTML() {
       ${cur.map((c, i) => `${cur.length > 1 ? `<h5 data-i18n="off">${esc((SV_LANGS.find(l => l[0] === c.lang) || [0, c.lang])[1])}</h5>` : ""}${c.title ? field("标题", c.title, i + ".title") : ""}${field(SV.copyTab === "x" ? "正文" : "简介", c.desc || "", i + ".desc")}${(c.tags || []).length ? field("标签", c.tags.map(t => "#" + String(t).replace(/^#/, "")).join(" "), i + ".tags") : ""}`).join("")}`;
   }
   return `<section class="svsec"><h4>视频</h4>
-      <div class="svxinfo">${E.w}×${E.h} · ${E.fps} 帧 · ${svFmt(E.duration)}${x && x.label ? " · " + esc(x.label) : ""}</div>
+      <div class="svxinfo">${E.w}×${E.h} · ${E.fps} 帧 · ${svFmt(E.duration)}${x && x.label && !other ? " · " + esc(x.label) : ""}</div>
       <div class="svline"><div class="seg">${[["high", "高画质"], ["standard", "标准"]].map(([k, n]) => `<button class="segbtn${SV.quality === k ? " on" : ""}" data-svq="${k}" aria-pressed="${SV.quality === k}">${n}</button>`).join("")}</div>
         <span class="svdir">保存到 <span data-i18n="off" title="${esc(SV.dir || (SV.menu && SV.menu.saveDir) || "")}">${esc(SV.dir || (SV.menu && SV.menu.saveDir) || "")}</span></span><button class="btn small" data-sv="dir">更改…</button>${SV.dir ? `<button class="btn small ghost" data-sv="dirdefault">默认位置</button>` : ""}</div>
       <div class="btnrow"><button class="btn primary" data-sv="export"${busy ? " disabled" : ""}>导出视频</button></div>
@@ -1082,19 +1087,21 @@ function svCopyOf(platform) {
 }
 async function svCopy() {
   const langs = SV.copyLangs.size ? [...SV.copyLangs] : [SV.E.lang];
-  SV.copyBusy = true; svRender();
+  const turn = SV.copyBusy = {}; svRender();
   const b = SV.brief, ask = { job: SV.job, sites: SV_PLATFORMS.map(p => p[0]), langs, title: b.title };
   if (b.noAI || !svAIReady()) ask.mode = "template";
   const r = await svApi("/api/studio/copy", ask);
+  if (SV.copyBusy !== turn) return; // (another project or a new plan since)
   SV.copyBusy = false;
   SV.copy = r.ok && r.copy ? { data: r.copy, note: r.note || "", mode: r.mode } : { err: r.err || "无法生成文案" };
   if (r.ok && r.copy && !r.copy[SV.copyTab]) SV.copyTab = Object.keys(r.copy)[0] || SV.copyTab;
   if (svOpenNow() && SV.step === 6) svRender();
 }
 // 作品名_cover_20261018-143635.jpg: the title (else the avatar), what it is, when
-function svFileName(ext, tag) {
+function svWho() { return SV.brief.title || (SV.menu && SV.menu.avatar) || "宣传视频"; }
+function svFileName(ext, tag, who) {
   const d = new Date(), p = n => String(n).padStart(2, "0");
-  const base = (SV.brief.title || (SV.menu && SV.menu.avatar) || "宣传视频").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").trim().slice(0, 40) || "宣传视频";
+  const base = (who || svWho()).replace(/[\\/:*?"<>|\r\n\t]+/g, " ").trim().slice(0, 40) || "宣传视频";
   return `${base}${tag ? "_" + tag : ""}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
 }
 // A file to the program: begin (where, under which name), its bytes in parts of up to `chunk` (8 MB) as the body of
@@ -1104,7 +1111,8 @@ function svCancelled(signal) {
 }
 async function svSave(kind, ext, bytes, onPart, tag, signal) {
   svCancelled(signal);
-  const b = await svApi("/api/studio/save/begin", { kind, name: svFileName(ext, tag), size: bytes.length, folder: SV.dir || "" });
+  const of = signal && signal.who ? signal : { dir: SV.dir };
+  const b = await svApi("/api/studio/save/begin", { kind, name: svFileName(ext, tag, of.who), size: bytes.length, folder: of.dir || "" });
   if (!b.ok) throw new Error(b.err || "无法保存");
   const step = Math.max(1 << 20, Math.min(b.chunk || SV_CHUNK, SV_CHUNK));
   try {
@@ -1140,6 +1148,17 @@ async function svSave(kind, ext, bytes, onPart, tag, signal) {
     throw err;
   }
 }
+// An export starts. The window can be opened for another project before it is done: it keeps its own project, pictures,
+// names and list of saved files.
+function svExpStart(text) {
+  return SV.exp = { busy: true, sig: { who: svWho(), dir: SV.dir || "" }, p: 0, text, project: SV.project, res: SV.res, saved: SV.saved };
+}
+function svExpEnd(run, err) {
+  SV.exp = { busy: false, project: run.project, label: run.label };
+  if (err) SV.exp.err = err.cancelled ? "已取消" : "导出失败：" + (err.message || err);
+  if (err && !err.cancelled && run.project !== SV.project) toast(`「${rootLabel(run.project)}」${SV.exp.err}`, 5000);
+  if (svOpenNow() && SV.step === 6) svRender();
+}
 function svXText(s, p) {
   if (!SV.exp) return;
   SV.exp.text = s; if (p !== undefined) SV.exp.p = p;
@@ -1151,37 +1170,34 @@ async function svExport() {
   if (SV.exp && SV.exp.busy) return;
   const bad = Object.values(SV.res).filter(r => r.state === "error").length;
   if (bad && !confirm(`有 ${bad} 个素材没能载入，视频里它们的位置会是空白。仍要导出吗？`)) return;
-  const E = SV.E, sig = {};
-  SV.exp = { busy: true, sig, p: 0, text: "正在准备…" };
+  const E = SV.E, run = svExpStart("正在准备…"), sig = run.sig, quality = SV.quality;
+  const mu = SV.music && E.music ? E.music : null, song = mu ? SV.music.buf : null;
   svRender();
   try {
     await svNeed("studio-export.js", "StudioExport");
-    await svWaitSources(sig);
-    const mu = SV.music && E.music ? E.music : null, t0 = Date.now();
-    const out = await StudioExport.run({ edit: E, res: Object.assign({}, SV.res), qr: svQR, audio: mu ? SV.music.buf : null, music: mu ? { start: mu.start, end: mu.end, gain: mu.gain ?? 1, fade: mu.fade ?? 0 } : null,
-      quality: SV.quality, signal: sig, onProgress: p => {
+    await svWaitSources(sig, run.res);
+    const t0 = Date.now();
+    const out = await StudioExport.run({ edit: E, res: Object.assign({}, run.res), qr: svQR, audio: song, music: mu ? { start: mu.start, end: mu.end, gain: mu.gain ?? 1, fade: mu.fade ?? 0 } : null,
+      quality, signal: sig, onProgress: p => {
         if (p.stage === "audio") svXText("正在处理音乐…", 0);
         else if (p.stage === "video" && (p.done % 5 === 0 || p.done === p.total)) {
           const el = (Date.now() - t0) / 1000, left = p.done ? el / p.done * (p.total - p.done) : 0;
           svXText(`正在编码 ${p.done}/${p.total} 帧` + (left > 3 ? " · " + (left > 90 ? `还需约 ${Math.ceil(left / 60)} 分钟` : `还需约 ${Math.ceil(left)} 秒`) : ""), p.done / p.total * 0.92);
         } else if (p.stage === "finish") svXText("正在完成…", 0.93);
       } });
-    SV.exp.label = out.label;
+    run.label = out.label;
     svXText("正在保存…", 0.94);
     const path = await svSave("video", out.ext, out.bytes, p => svXText("正在保存…", 0.94 + 0.06 * p), null, sig);
-    SV.saved.unshift({ what: "视频", path });
-    SV.exp = { busy: false, label: out.label };
-    toast("视频已保存");
-  } catch (e) {
-    SV.exp = { busy: false, err: e && e.cancelled ? "已取消" : "导出失败：" + (e && e.message || e) };
-  }
-  if (svOpenNow() && SV.step === 6) svRender();
+    run.saved.unshift({ what: "视频", path });
+    toast(run.project === SV.project ? "视频已保存" : `「${rootLabel(run.project)}」的视频已保存`);
+    svExpEnd(run);
+  } catch (e) { run.label = ""; svExpEnd(run, e || {}); }
 }
 // every picture the edit uses, loaded (or given up on)
-async function svWaitSources(signal) {
+async function svWaitSources(signal, res) {
   for (let i = 0; i < 600; i++) {
     svCancelled(signal);
-    if (!Object.values(SV.res).some(r => r.state === "loading" || r.next)) return;
+    if (!Object.values(res || SV.res).some(r => r.state === "loading" || r.next)) return;
     svXText("正在载入素材…");
     await new Promise(r => setTimeout(r, 100));
   }
@@ -1197,24 +1213,22 @@ async function svPictures() {
   let nb = 0;
   if (P.booth) for (const m of mids) if (P.boothScenes.has(m.id)) jobs.push({ what: "Booth 商品图", kind: "booth", tag: "booth-" + ++nb, ext: "jpg", opt: { t: m.t, w: 1600, h: 1600, type: "image/jpeg", quality: 0.92, noCaptions: true, noMark: true } });
   if (!jobs.length) { toast("请先勾选要导出的图片"); return; }
-  const sig = {};
-  SV.exp = { busy: true, sig, p: 0, text: "正在生成图片…" };
+  const run = svExpStart("正在生成图片…"), sig = run.sig;
   svRender();
   try {
     await svNeed("studio-export.js", "StudioExport");
-    await svWaitSources(sig);
+    await svWaitSources(sig, run.res);
     let n = 0;
     for (const j of jobs) {
       svCancelled(sig);
       svXText(`正在保存图片 ${++n}/${jobs.length}`, n / jobs.length);
-      const blob = await StudioExport.picture(E, SV.res, svQR, j.opt);
+      const blob = await StudioExport.picture(E, run.res, svQR, j.opt);
       const path = await svSave(j.kind, j.ext, new Uint8Array(await blob.arrayBuffer()), null, j.tag, sig);
-      SV.saved.unshift({ what: j.what, path });
+      run.saved.unshift({ what: j.what, path });
     }
-    SV.exp = { busy: false };
-    toast(`已保存 ${jobs.length} 张图片`);
-  } catch (e) { SV.exp = { busy: false, err: e && e.cancelled ? "已取消" : "导出失败：" + (e && e.message || e) }; }
-  if (svOpenNow() && SV.step === 6) svRender();
+    toast(run.project === SV.project ? `已保存 ${jobs.length} 张图片` : `「${rootLabel(run.project)}」的 ${jobs.length} 张图片已保存`);
+    svExpEnd(run);
+  } catch (e) { svExpEnd(run, e || {}); }
 }
 async function svPublish() {
   const E = SV.E, title = E.scenes.find(s => s.layout === "title"), t = title ? title.at + title.len * 0.6 : 0;

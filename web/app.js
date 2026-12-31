@@ -178,12 +178,12 @@ async function load() {
   if (window.storesLoaded) await storesLoaded(); // the wish list and Jinxxy (stores.js)
   if (S.view === "proj") loadProjects();
   if (prev && !(window.bundleQuiet && bundleQuiet())) announceChanges(prev, d.assets || []);
-  panCaptchaCheck();
+  panCaptchaCheck(); if (npJob() || $("#modal .npstages")) renderNPLive(); // (how a new project ended may come with this read and not with the polling)
   if (window.diskDraw && diskOpen()) diskJobsDraw();
 }
 // "新增 3 个素材": things the folder watcher or a share re-read brought in while the window was open
 function announceChanges(prev, list) {
-  const fresh = list.filter(a => !prev.has(a.key) && a.new && isLocal(a) && !a.splitInto);
+  const fresh = list.filter(a => !prev.has(a.key) && !(a.was || []).some(k => prev.has(k)) && a.new && isLocal(a) && !a.splitInto);
   const changed = list.filter(a => prev.has(a.key) && hasNews(a) && !hasNews(prev.get(a.key)) && !a.splitInto);
   const nf = countUnits(fresh), nc = countUnits(changed);
   if (!nf && !nc) return;
@@ -619,7 +619,7 @@ function renderGrid() {
     if (had) g.children[i].focus({ preventScroll: true });
   }
   GRID = { keys, html };
-  if (S.bulk) bulkMark();
+  if (S.bulk) bulkMark(list);
   if (typeof ocDraw === "function") ocDraw(); // the modding basket under the grid (oneclick.js)
 }
 // The cards the library grid shows (unit keys and each card's html): a refresh that changed nothing they show
@@ -637,11 +637,13 @@ function unitHTML(u) {
 }
 
 // ---------- 批量整理: several cards at once ----------
-// S.bulk = { keys: the picked cards (unitKey), last: the one clicked last, for Shift ranges }
+// S.bulk = { keys: the picked assets (their keys), last: the card clicked last (unitKey), for Shift ranges }
+// A card of several versions stands for those it showed when it was ticked: a version a filter or the search hid
+// then is not picked, and one picked stays so when the filter changes.
 function bulkUnits() { return sorted(unitsOf((S.data.assets || []).filter(a => matches(a)))); }
 function bulkBarHTML(list) {
-  const n = S.bulk.keys.size, dis = n ? "" : " disabled";
-  return `<span class="bulkbar"><span>已选</span><b>${n}</b><span>个</span>
+  const picked = bulkAssets(), n = countUnits(picked), dis = n ? "" : " disabled";
+  return `<span class="bulkbar"><span>已选</span><b>${n}</b><span>个</span>${picked.length > n ? `<span class="bulkvers">（共 ${picked.length} 个版本）</span>` : ""}
     <button class="clear" id="bulkAll">全选当前 ${list.length} 个</button>${n ? `<button class="clear" id="bulkNone">取消选择</button>` : ""}
     <select id="bulkCat"${dis} title="将所选素材移至该分类"><option value="">移至分类…</option>${S.data.categories.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__auto">恢复自动分类</option></select>
     <button class="btn small" data-bulk="hide"${dis}>隐藏</button><button class="btn small" data-bulk="show"${dis}>取消隐藏</button>
@@ -651,22 +653,37 @@ function bulkBarHTML(list) {
     <button class="btn small primary" id="bulkDone">完成</button></span>
     `;
 }
-function bulkMark() {
+// list: the cards shown. sel: every version a card shows is picked; selpart: some of them are (ticked while a filter hid the others)
+function bulkMark(list = bulkUnits()) {
+  const shown = new Map(list.map(u => [u.key, u.members])), on = m => S.bulk.keys.has(m.key);
   document.querySelectorAll("#grid .card").forEach(c => {
-    const a = findAsset(c.dataset.key); c.classList.toggle("sel", !!a && S.bulk.keys.has(unitKey(a)));
+    const a = findAsset(c.dataset.key), ms = (a && shown.get(unitKey(a))) || [], all = ms.length > 0 && ms.every(on);
+    c.classList.toggle("sel", all); c.classList.toggle("selpart", !all && ms.some(on));
   });
 }
-function bulkRefresh() { put($("#resultbar"), bulkBarHTML(bulkUnits())); bulkMark(); }
+function bulkRefresh() { const list = bulkUnits(); put($("#resultbar"), bulkBarHTML(list)); bulkMark(list); }
+function bulkTick(u) { for (const m of u.members) S.bulk.keys.add(m.key); }
 function bulkToggle(a, range) {
-  const k = unitKey(a), b = S.bulk;
+  const k = unitKey(a), b = S.bulk, units = bulkUnits(), j = units.findIndex(u => u.key === k);
   if (range && b.last && b.last !== k) {
-    const order = bulkUnits().map(u => unitKey(u.primary)), i = order.indexOf(b.last), j = order.indexOf(k);
-    if (i >= 0 && j >= 0) { for (const x of order.slice(Math.min(i, j), Math.max(i, j) + 1)) b.keys.add(x); b.last = k; return bulkRefresh(); }
+    const i = units.findIndex(u => u.key === b.last);
+    if (i >= 0 && j >= 0) { for (const u of units.slice(Math.min(i, j), Math.max(i, j) + 1)) bulkTick(u); b.last = k; return bulkRefresh(); }
   }
-  b.keys.has(k) ? b.keys.delete(k) : b.keys.add(k); b.last = k; bulkRefresh();
+  const u = j >= 0 ? units[j] : { members: [a] };
+  if (u.members.every(m => b.keys.has(m.key))) for (const m of groupAll(a)) b.keys.delete(m.key); // (with its versions ticked under another filter)
+  else bulkTick(u);
+  b.last = k; bulkRefresh();
 }
-// every asset behind the picked cards (a card of several versions stands for all of them)
-function bulkAssets() { return (S.data.assets || []).filter(a => S.bulk.keys.has(unitKey(a))); }
+// the picked assets that are still in the library
+function bulkAssets() { return (S.data.assets || []).filter(a => S.bulk.keys.has(a.key)); }
+// what a question about several assets names: the first few of them, and how many are left out
+function bulkNames(keys, max = 5) {
+  const names = keys.map(k => {
+    const a = findAsset(k), s = !a ? k : a.variant && !a.name.includes(a.variant) ? `${a.name}（${a.variant}）` : a.name, cs = [...s];
+    return cs.length > 40 ? cs.slice(0, 40).join("") + "…" : s;
+  });
+  return { text: names.slice(0, max).join("、"), more: Math.max(0, names.length - max) };
+}
 async function bulkApply(body, done) {
   const list = bulkAssets(); if (!list.length) return;
   const r = await api("/api/user/bulk", Object.assign({ keys: list.map(a => a.key) }, body));
@@ -697,9 +714,10 @@ async function delCards(keys, label, files, pan) {
 }
 function delCardsAsk(keys, label, n, nPan) {
   S.cardDel = { keys, label };
+  const who = label ? null : bulkNames(keys); // (picked in 批量整理: the question says which)
   const m = $("#modal");
   m.dataset.kind = "carddel";
-  m.innerHTML = `<div class="mhead">删除卡片</div><div class="mbody"><p>${keys.length > 1 ? `其中 ${n} 个素材的文件仍在本地，是否同时移到回收站？` : "文件仍在本地，是否同时移到回收站？"}</p>
+  m.innerHTML = `<div class="mhead">删除卡片</div><div class="mbody">${who ? `<p>将删除 ${keys.length} 张卡片：</p><p class="small" id="cdel_names"><span data-i18n="off">${esc(who.text)}</span>${who.more ? `<span>，另有 ${who.more} 张</span>` : ""}</p>` : ""}<p>${keys.length > 1 ? `其中 ${n} 个素材的文件仍在本地，是否同时移到回收站？` : "文件仍在本地，是否同时移到回收站？"}</p>
     ${nPan ? `<label class="check"><input type="checkbox" id="cdel_pan" checked> ${keys.length > 1 ? `同时移除 ${nPan} 个对应的网盘分享条目` : "同时移除对应的网盘分享条目"}</label><div class="muted small" style="padding-left:24px">不勾选时，卡片会以「不在本地」的网盘卡片保留，之后可以重新下载。</div>` : ""}</div>
     <div class="mfoot"><button class="btn ghost" data-m="close">取消</button><button class="btn" data-cdel="keep" title="文件保留，扫描时跳过，可在设置中恢复">仅删除卡片</button><button class="btn primary" data-cdel="recycle">移到回收站</button></div>`;
   showModal();
@@ -774,6 +792,7 @@ function applyView() {
   $("#btnPanAdd").hidden = shop || proj || pipe || social; $("#btnScan").hidden = v !== "lib";
   const sn = { lib: "筛选与分类", shop: "筛选与分类", proj: "工程选项", pipe: "工程列表", xianyu: "闲鱼导航", social: "社区导航" }[v];
   $("#btnSide").title = sn; $("#btnSide").setAttribute("aria-label", sn); $("#side").setAttribute("aria-label", sn);
+  setFilterSide(v);
   const web = webVisible();
   $("#webview").hidden = !web; $("#resultbar").hidden = web; $("#grid").hidden = web;
   $(".main").classList.toggle("webon", web);
@@ -1567,6 +1586,21 @@ function parseShareText(t) {
   return out;
 }
 
+// Keep a code or path typed for the new link. Do not carry over values
+// inherited from another share, even after pasting several links in a row.
+function changeShareLink(url, old) {
+  const key = s => s.trim().replace(/[?&]pwd=[A-Za-z0-9]+/, "");
+  if (key(url) !== key(old) && old.trim()) {
+    for (const id of ["f_sharePwd", "f_panPath"]) {
+      const el = $("#" + id);
+      if (!S.dirty.has(id) || el.dataset.shareAuto === "1") {
+        el.value = ""; el.dataset.shareAuto = "1"; S.dirty.add(id);
+      }
+    }
+  }
+  $("#f_shareUrl").value = url;
+  S.dirty.add("f_shareUrl");
+}
 function taskRunning(name) { return !!((S.data.tasks || []).find(t => t.name === name && t.running)); }
 // what one entry of a share is for: its base bodies, or PSD / material / readme
 function partTag(p) {
@@ -1671,7 +1705,7 @@ function panSec(a) {
   const pick = panPickable(a) ? { set: S.panSel, got: got.includes("/") ? [] : got } : null;
   let list = "";
   if (u.shareUrl) {
-    if (!l) list = `<div class="muted small panmsg">${running ? "正在加载…" : "保存后加载文件列表"}</div>`;
+    if (!l) list = `<div class="muted small panmsg">${running ? "正在加载…" : (a.fromPan || "").includes("#") && (findAsset(a.fromPan.split("#")[0]) || {}).pan ? "分享中已没有该文件，可能已改名或删除" : "保存后加载文件列表"}</div>`;
     else if (l.err && !(l.files || []).length) list = `<div class="small err panmsg">加载失败：${esc(l.err)}</div>`;
     else list = `<div class="panhead"><b>${esc(l.count)} 个文件</b><span>${fmtSize(l.size)}</span>${l.truncated ? `<span class="muted small">仅列出部分文件</span>` : ""}<span class="muted small right">更新于 ${esc(fmtTime(l.fetched))}</span></div>
       ${panSummary(a)}
@@ -1688,6 +1722,7 @@ function panSec(a) {
       <div class="field"><label>分享链接</label><input id="f_shareUrl" value="${esc(u.shareUrl || "")}" placeholder="https://pan.baidu.com/s/... 或 Google Drive / Dropbox 链接"></div>
       <div class="field"><label>提取码</label><div class="inline"><input id="f_sharePwd" value="${esc(u.sharePwd || "")}" placeholder="选填"><button class="btn" data-d="copypwd">复制</button></div></div>
       <div class="field"><label>网盘路径</label><div class="inline"><input id="f_panPath" value="${esc(u.panPath || "")}" placeholder="选填"><button class="btn" data-d="openpanpath">打开</button></div></div>
+      ${u.extraShares?.length ? `<details class="field"><summary>合并时保留的其他分享</summary>${u.extraShares.map(s => `<div class="small" style="overflow-wrap:anywhere">${[s.url,s.pwd,s.path].filter(Boolean).map(esc).join("<br>")}</div>`).join("<hr>")}</details>` : ""}
       ${a.panOnly ? "" : list}
     </div>`;
 }
@@ -1948,7 +1983,7 @@ function mergeUpOf(a) {
 }
 function impJobFor(a) {
   const j = S.data.importJob; if (!j) return null;
-  if (j.key === a.key || (a.fromPan && j.key === a.fromPan) || (a.purchase && j.key === "purchase:" + a.purchase.id)) return j;
+  if (j.key === a.key || (a.was || []).includes(j.key) || (a.fromPan && j.key === a.fromPan) || (a.purchase && j.key === "purchase:" + a.purchase.id)) return j;
   // a card in what the job imports: the folder was scanned again into cards of other names meanwhile
   const norm = p => String(p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
   const tops = (j.places || []).map(norm).filter(Boolean);
@@ -1968,7 +2003,7 @@ function impResult(j) {
     ${impGaps(j)}
     ${(j.placed || []).length ? `<div class="small okline">已放入场景「MioVRCA 素材（未穿戴）」：${j.placed.length} 件</div>` : ""}
     <div class="small">${tops ? `位置：${esc(tops)}。` : ""}若 Unity 已打开，切换到 Unity 窗口即可刷新；否则将在下次打开工程时生效。</div>
-    ${(j.dependencies || []).length ? `<div class="small"><span>素材引用了以下包中的文件，已一并导入：</span><span data-i18n="off">${j.dependencies.map(d => esc(d.name)).join("、")}</span></div>` : ""}
+    ${(j.dependencies || []).length ? `<div class="small impskip"><span>素材引用了以下包中的文件，已补入工程中缺少的部分：</span>${j.dependencies.map(d => `<span class="sk"><span data-i18n="off">${esc(d.name)}</span>${d.files ? `<span class="why">${d.asset ? `来自「${esc(d.asset)}」，` : ""}${esc(d.files)} 个文件</span>` : ""}</span>`).join("")}</div>` : ""}
     ${impSkipped(j)}
     ${j.kept ? `<div class="small">已跳过 ${esc(j.kept)} 个属于已安装插件（Packages）的文件，未覆盖${(j.keptPkgs || []).length ? "：" + j.keptPkgs.map(esc).join("、") : ""}。</div>` : ""}
     ${j.removed ? `<div class="small">已将 ${esc(j.removed)} 个压缩包移至回收站。</div>` : ""}
@@ -2007,7 +2042,7 @@ function impGaps(j) {
     const from = (j.unresolvedFrom || []).map(p => `<li data-i18n="off">${esc(p)}</li>`).join("");
     h += `<div class="warnline">有 ${j.unresolved} 个引用的资源不在工程里，可能需要先导入素体、材质包或插件</div>${from ? `<details class="impgap"><summary>引用缺失资源的文件</summary><ul>${from}</ul></details>` : ""}`;
   }
-  if (j.unityMissing) h += `<div class="warnline">Unity 中有 ${j.unityMissing} 个文件未能导入，请在 Unity 的「Console」中查看错误</div>`;
+  if (j.unityMissing) h += `<div class="warnline">Unity 中有 ${j.unityMissing} 个文件未能导入，请在 Unity 的「Console」中查看错误</div>`; for (const n of j.dependencyNotes || []) h += `<div class="warnline">${esc(n)}</div>`;
   return h ? `<div class="impgaps">${h}</div>` : "";
 }
 const SKIPWHY = { dup: "重复", old: "旧版本", quest: "Quest 版本", pc: "PC 版本", alt: "与其他包写入同一批文件" };
@@ -2206,7 +2241,7 @@ function panDoneSec(a) {
 function refreshJobs(imp, pans) {
   const d = S.data, oldImp = d.importJob || null, oldPans = d.panJobs || [];
   d.importJob = imp || null; d.panJobs = pans || [];
-  renderNPLive();
+  if (npJob() || $("#modal .npstages")) renderNPLive(); // (a new project's progress shows its import; the form being filled in shows neither)
   if (window.diskJobsDraw) diskJobsDraw();
   const stages = (i, ps) => JSON.stringify([i && [i.key, i.stage], ps.map(j => [j.key, j.stage])]);
   if (stages(oldImp, oldPans) !== stages(d.importJob, d.panJobs)) return load();
@@ -2365,7 +2400,8 @@ function refreshDL(jobs) {
 
 function renderDrawer(key, keepScroll) {
   if (!key) return;
-  let a = findAsset(key);
+  const asked = key;
+  let a = findAsset(key) || (S.data.assets || []).find(x => (x.was || []).includes(key)); if (a) key = a.key; // (its folder was renamed or its archive unpacked: the same card under another key)
   if (!a && key.startsWith("purchase:")) { // just downloaded: follow it to its library card
     a = (S.data.assets || []).find(x => !x.virtual && x.boothId === key.slice(9) && x.purchase);
     if (a) { key = a.key; keepScroll = false; }
@@ -2383,7 +2419,9 @@ function renderDrawer(key, keepScroll) {
   // the file list's picks and open folders stay while the card is left for the login page
   if (S.panSelKey !== key) { S.panSel = new Set(); S.panOpen = new Set(); S.panClosed = new Set(); S.panSelKey = key; }
   const linking = linkMode(a);
-  if (S.openKey !== key) { S.dirty = new Set(); S.coverPick = null; S.stylePick = null; if (linking) S.linkSeq = linkList().map(x => x.key); }
+  // the open card became another one because its download arrived: what is typed and not saved yet goes along
+  const moved = key !== asked && S.openKey === asked;
+  if (S.openKey !== key) { if (!moved) { S.dirty = new Set(); S.stylePick = null; } S.coverPick = null; if (linking) S.linkSeq = linkList().map(x => x.key); }
   const u = a.user; const d = S.data;
   const dr = $("#drawer"); const scroll = keepScroll ? ($(".dbody", dr) || {}).scrollTop : 0;
   const same = !!keepScroll && S.openKey === key && dr.dataset.kind !== "shop"; // a refresh of what is shown
@@ -2430,7 +2468,7 @@ function renderDrawer(key, keepScroll) {
     <div class="sec"><h4>素材信息</h4>
       <div class="field"><label>显示名称</label><input id="f_name" value="${esc(u.name || "")}" placeholder="${esc(a.autoName)}"></div>
       <div class="field"><label>中文译名</label><input id="f_nameZh" value="${esc(u.nameZh || "")}" placeholder="${esc(a.nameZh || "自动翻译")}"></div>
-      <div class="field"><label>分类</label><select id="f_cat"><option value="">${a.aiCategory ? `自动（${esc(a.autoCategory)}，AI 判断）` : `自动（${esc(a.autoCategory)}）`}</option>${d.categories.map(c => `<option${c === u.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label>分类</label><select id="f_cat"><option value="">${a.aiCategory ? `自动（${esc(a.autoCategory)}，AI 判断）` : `自动（${esc(a.autoCategory)}）`}</option>${(u.category && !d.categories.includes(u.category) ? [...d.categories, u.category] : d.categories).map(c => `<option${c === u.category ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div class="field"><label>适配素体</label><input id="f_bases" value="${esc((u.bases || a.bases || []).join(", "))}" placeholder="Plum, Chocolat"></div>
       ${u.bases ? `<div class="field"><span></span><span class="hint">${a.aiBases ? "AI 判断" : "自动识别"}：${esc((a.autoBases || []).join(", ") || "无")}</span></div>`
         : a.aiBases ? `<div class="field"><span></span><span class="hint">AI 按商品信息判断，可修改</span></div>` : ""}
@@ -2461,24 +2499,39 @@ function renderDrawer(key, keepScroll) {
   <div class="dfoot"><button class="btn ghost" data-d="close">关闭</button><span class="spacer"></span><button class="btn primary" data-d="save">保存</button></div>`;
   // a refresh that changed nothing the panel shows leaves it alone: what is typed, ticked, focused and scrolled stays
   if (!same || dr._h !== html) {
-    const kept = {}; let refocus = () => {}, repick = () => {};
-    if (same) {
+    const kept = {}, autoShare = new Set(); let refocus = () => {}, repick = () => {};
+    if (same || moved) {
       // keep only what the user has typed and not saved yet; other fields show the saved value
-      dr.querySelectorAll("input[id], textarea[id], select[id]").forEach(el => { if (el.type !== "hidden" && S.dirty.has(el.id)) kept[el.id] = el.value; });
-      refocus = focusMark(dr); repick = ipickMark(dr);
+      dr.querySelectorAll("input[id], textarea[id], select[id]").forEach(el => { if (el.type !== "hidden" && S.dirty.has(el.id)) {
+        kept[el.id] = el.value;
+        if (el.dataset.shareAuto) autoShare.add(el.id);
+      } });
+      refocus = focusMark(dr); if (same) repick = ipickMark(dr);
     }
     dr._h = html; dr.innerHTML = html; dr.dataset.kind = "";
     const socialAsset = dr.querySelector("#so_library_asset");
     if (socialAsset && typeof socialAssetLink === "function") socialAssetLink(socialAsset, a.boothId, a.name);
-    for (const id in kept) { const el = document.getElementById(id); if (el) el.value = kept[id]; }
+    for (const id in kept) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.value = kept[id];
+      if (autoShare.has(id)) el.dataset.shareAuto = "1";
+    }
     if (S.coverPick) dr.querySelectorAll(".covers img").forEach(i => i.classList.toggle("on", i.dataset.cover === S.coverPick));
     repick(); refocus();
+    if (moved && dr.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "center" }); // (the new card starts at its top: the field being typed in stays in view)
     dr.querySelectorAll("input.psel.part").forEach(x => { x.indeterminate = true; });
     if (keepScroll) $(".dbody", dr).scrollTop = scroll;
+    const link = $("#f_shareUrl");
+    let previous = link.value;
+    link.addEventListener("input", () => { changeShareLink(link.value, previous); previous = link.value; });
+    for (const id of ["f_sharePwd", "f_panPath"]) {
+      $("#" + id).addEventListener("input", e => { delete e.target.dataset.shareAuto; });
+    }
     $("#f_paste").addEventListener("input", e => {
       const r = parseShareText(e.target.value);
-      if (r.url) { $("#f_shareUrl").value = r.url.replace(/[?&]pwd=[A-Za-z0-9]+/, ""); S.dirty.add("f_shareUrl"); }
-      if (r.pwd) { $("#f_sharePwd").value = r.pwd; S.dirty.add("f_sharePwd"); }
+      if (r.url) { changeShareLink(r.url.replace(/[?&]pwd=[A-Za-z0-9]+/, ""), previous); previous = link.value; }
+      if (r.pwd) { $("#f_sharePwd").value = r.pwd; $("#f_sharePwd").dataset.shareAuto = "1"; S.dirty.add("f_sharePwd"); }
       if (r.url || r.pwd) toast("已识别分享链接" + (r.pwd ? "和提取码" : ""));
     });
   }
@@ -2580,7 +2633,12 @@ function renderUpdateBtn() {
   const tx = show ? "新版本 " + u.version : "";
   if (show && b.title !== tx) { b.title = tx; b.setAttribute("aria-label", tx); b.innerHTML = `${ICON.download}<span>${esc(tx)}</span>`; }
   const t = (d.tasks || []).find(x => x.name === "update");
-  if (t && t.running && $("#modal").dataset.kind === "update") renderUpdateModal();
+  const up = $("#modal").dataset.kind === "update";
+  if (t && t.running && up) renderUpdateModal();
+  else if (S.updWatch && t && !t.running && t.ended && t.ended !== S.updEnded && !t.total) { // it has ended without a new program (failed, paused, cancelled): the window says why, and opens again for that when it was closed
+    S.updWatch = S.updRestart = false;
+    if (up) renderUpdateModal(); else S.updShown = "";
+  }
 }
 // A newer version was found: the update window opens by itself, once per version each time the program runs.
 // Not over something the player has open; the next tick tries again.
@@ -2625,13 +2683,14 @@ function renderUpdateModal() {
   } else if (st.err) {
     top = `<p class="lead err">${esc(st.err)}</p><p class="muted small">如无法连接，可在设置中配置代理，或前往发布页下载。</p>`;
   } else if (info && versionNewer(info.version, d.version)) {
-    const how = info.zip ? `自动下载并重启，约 ${fmtSize(info.zip.size)}` : info.setup ? "下载安装程序后手动运行" : "暂无安装包，请前往发布页下载";
+    const zip = info.zip && !d.updateSetup; // (else the program cannot change its own file)
+    const how = zip ? `自动下载并重启，约 ${fmtSize(info.zip.size)}` : info.setup ? "下载安装程序后手动运行" : "暂无安装包，请前往发布页下载";
     top = `<div class="uphead"><b>新版本 ${esc(info.version)}</b>${info.published ? `<span class="muted small">${esc(fmtDate(info.published))}</span>` : ""}<span class="muted small">当前版本 ${esc(d.version)}</span></div>
       ${info.notes ? `<div class="upnotes">${mdLite(info.notes)}</div>` : `<p class="muted small">更新内容请见发布页。</p>`}
-      <p class="muted small">${how}${t.msg && t.msg.startsWith("更新失败") ? `<br><span class="err">${esc(t.msg)}</span>` : ""}</p>`;
+      <p class="muted small">${how}${t.msg && !t.total ? `<br><span class="${t.msg.startsWith("更新失败") ? "err" : "warnc"}">${esc(t.msg)}</span>` : ""}</p>`;
     foot = `<button class="btn ghost" data-m="upskip">跳过此版本</button><button class="btn ghost" data-m="uppage">发布页</button><span class="spacer"></span>
       <button class="btn ghost" data-m="close">稍后提醒</button>
-      ${info.zip || info.setup ? `<button class="btn primary" data-m="upgo">${info.zip ? "更新并重启" : "下载安装程序"}</button>` : ""}`;
+      ${zip || info.setup ? `<button class="btn primary" data-m="upgo">${zip ? "更新并重启" : "下载安装程序"}</button>` : ""}`;
   } else {
     top = `<p class="lead">已是最新版本 ${esc(d.version)}</p>`;
   }
@@ -2677,7 +2736,7 @@ function statsAskHTML() {
   const s = S.data && S.data.settings;
   if (!s || s.runStatsAsked) return "";
   return `<div class="statsask" id="statsask"><b>帮助改进流水线</b>
-    <p>同意后，每次流水线或一键改模结束时匿名上送一份运行记录：各步骤的结果和耗时、出错的信息、素体和素材的 Booth 编号、插件和 Unity 版本、AI 是否正常返回。不含账号、工程名、文件路径和日志。可随时在设置中关闭。<button class="linkbtn" data-url="https://miovrc.net/privacy.html">隐私政策</button></p>
+    <p>同意后，每次流水线或一键改模结束时匿名上送一份运行记录：各步骤的结果和耗时、出错的信息、素体的公开名称、素体和素材的 Booth 编号、插件和 Unity 等软件的版本、所用 AI 模型及其是否正常返回、你在运行中做的选择。不含账号、工程名、文件路径和日志。可随时在设置中关闭。<button class="linkbtn" data-url="https://miovrc.net/privacy.html">隐私政策</button></p>
     <div class="btnrow"><button class="btn small ghost" data-m="statsno">不了</button><button class="btn small primary" data-m="statsyes">同意</button></div></div>`;
 }
 async function statsAnswer(on) {
@@ -2698,7 +2757,7 @@ function versionNewer(a, b) {
 const SET_SECS = [["look", "外观"], ["general", "常规"], ["library", "素材"], ["download", "下载与网络"], ["accounts", "账号"], ["tools", "AI 与工具"], ["about", "关于"]];
 function openSettings(focusId) {
   bdoRead(); // (高速下载's state: its row is drawn again when it is known)
-  const s = S.data.settings; const ov = S.data.overrides || {};
+  const s = S.data.settings; const ov = S.data.overrides || {}; S.setWas = Object.assign({}, s); // (what the form shows: 「保存」 sends what was changed in it since)
   const m = $("#modal");
   const chk = (id, on, label) => `<label class="check opt"><input type="checkbox" id="${id}"${on ? " checked" : ""}> ${label}</label>`;
   const bd = S.data.baidu || {}, gm = S.data.gumroad || {};
@@ -2725,9 +2784,9 @@ function openSettings(focusId) {
       <div class="soundrow">${chk("s_sound", !s.noSound, "完成或需要确认时播放提示音")}<button class="btn small" data-m="soundtest">试听</button></div></div>
     <div class="row"><label>隐私</label>
       ${chk("s_failrep", s.failReports, "发送匿名失败报告")}
-      <div class="muted small" style="padding-left:24px">一键创建失败时，把失败的步骤和错误信息发给作者，不含账号、文件路径和工程名。</div>
+      <div class="muted small" style="padding-left:24px">一键创建失败时，发送步骤和耗时、错误信息、素材的 Booth 编号、软件版本。<span>报告发给作者，不含账号、文件路径和工程名。</span></div>
       ${chk("s_runstats", s.runStats, "帮助改进流水线")}
-      <div class="muted small" style="padding-left:24px">匿名上送每次运行的步骤、耗时和出错信息，不含账号、工程名、文件路径和日志。<button class="linkbtn" data-m="statsreset">重置匿名 ID</button></div></div>`,
+      <div class="muted small" style="padding-left:24px">匿名上送每次运行的步骤、耗时、出错信息，素体和素材的 Booth 编号。<span>还有素体名称、软件版本、AI 模型和你的选择。</span><span>不含账号、工程名、文件路径和日志。</span><button class="linkbtn" data-m="statsreset">重置匿名 ID</button></div></div>`,
     library: `<div class="row"><label>素材文件夹</label><textarea id="s_roots">${esc((s.roots || []).join("\n"))}</textarea>
       <button class="btn small addbtn" data-pickto="s_roots">${ICON.folder}<span>添加…</span></button></div>
     <div class="row"><label>Unity 工程文件夹</label><textarea id="s_proj">${esc((s.projectRoots || []).join("\n"))}</textarea>
@@ -2791,21 +2850,21 @@ async function aiAllowFill(r) {
       + (ops.length > 1 ? `<button class="linkbtn" data-aiallow="">全部撤销</button>` : "")
     : `<span>暂无。AI 请求在 Unity 中执行操作时，可以选择「以后都允许」</span>`;
 }
-// UnitySkills' own permission mode (/api/ai/skillsmode): kept by Unity for the whole computer, so it is read from and
-// changed through the project open on the pipeline page
+// UnitySkills' own permission mode (/api/ai/skillsmode): kept by Unity for the whole computer (from 3.x on for each project), so it is read from and
+// changed through the project open on the pipeline page. A single grant never changes this choice.
 function skillsModeRowHTML() {
   const k = (AI.sess || {}).kit || {}, on = !!(AI.proj && k.alive && k.skillsOn), cur = on ? (k.mode || "") : "";
   const opt = (v, t) => `<option value="${v}"${cur.toLowerCase() === v.toLowerCase() ? " selected" : ""}>${t}</option>`;
   return `<div class="row" id="s_skmode"><label>Unity 中的 AI 权限</label>
-    <select id="s_skmodesel" class="optsel"${on ? "" : " disabled"}>${cur ? "" : `<option value="">${on ? "未知" : "未连接 Unity"}</option>`}${opt("Auto", "自动（删除、创建脚本等需要完全权限）")}${opt("Approval", "审批")}${opt("Bypass", "完全权限")}</select>
-    <div class="muted small">${on ? "对这台电脑上的所有 Unity 工程生效；删除等操作仍会询问。" : "在「AI 改模」中连接 Unity 后可以切换。"}</div></div>`;
+    <select id="s_skmodesel" class="optsel"${on ? "" : " disabled"}>${!cur ? `<option value="">${on ? "未知" : "未连接 Unity"}</option>` : ""}${opt("Approval", "审批")}${opt("Auto", "自动（删除、创建脚本等需要完全权限）")}${opt("Bypass", "完全权限")}</select>
+    <div class="muted small">${!on ? "在工程的「流水线」中连接 Unity 后可以切换。" : cur.toLowerCase() === "approval" ? "需要审批的改动会逐次询问。选择仅本次允许会保留审批模式。" : parseInt(k.skillsVer, 10) >= 3 ? "只对当前工程生效；删除等操作仍会询问。" : "对这台电脑上的所有 Unity 工程生效；删除等操作仍会询问。"}</div></div>`;
 }
 async function skillsModeSet(sel) {
   const mode = sel.value; if (!mode || !AI.proj) return;
   sel.disabled = true; let r;
   try { r = await api("/api/ai/skillsmode", { project: AI.proj.path, mode }); } catch (e) { r = { ok: false, err: e.message }; }
   sel.disabled = false;
-  if (!r.ok) { toast(r.err || "切换失败", 4000); return; }
+  if (!r.ok) { sel.value = (AI.sess?.kit?.mode || ""); toast(r.err || "切换失败", 4000); return; }
   if (AI.sess && AI.sess.kit) AI.sess.kit.mode = r.mode;
   toast(mode === "Bypass" ? "已改为完全权限" : "已切换权限模式"); aiFresh();
 }
@@ -2837,7 +2896,7 @@ function closeModal(force) {
   if (kind === "np") npKeep();
   if (kind === "pickav" && typeof PIPE !== "undefined" && PIPE.pickAv) { const pa = PIPE.pickAv; PIPE.pickAv = null; pa.resolve(null); } // (closed: not started)
   if (["settings", "update", "feedback", "whatsnew", "aicfg", "np", "xynotice", "pancaptcha", "pandisk", "carddel", "impchoose", "pickav"].includes(kind)) m.dataset.kind = "";
-  m.classList.remove("on"); m.setAttribute("aria-hidden", "true"); scrimSync();
+  m.classList.remove("on", "ocwin"); m.setAttribute("aria-hidden", "true"); scrimSync();
   const back = S.modalBack; S.modalBack = null;
   if (was && back && back.isConnected && back !== document.body) back.focus({ preventScroll: true }); // the focus goes back where it was
   // 「AI 服务」 stops the pipeline's status polling while it is open: whichever way it closes, the polling goes on
@@ -2851,10 +2910,11 @@ const FB_KINDS = ["问题反馈", "功能建议", "其他"];
 function openFeedback() {
   if (!S.fb || S.fb.sent) S.fb = { kind: "问题反馈", text: "", contact: "", withInfo: true, withRun: true };
   const m = $("#modal"), f = S.fb;
-  f.err = ""; m.dataset.kind = "feedback";
+  m.dataset.kind = "feedback";
   renderFeedback(); showModal();
   $("#fb_text").focus();
   api("/api/feedback/info", {}).then(r => {
+    if (S.fb !== f) return;
     f.info = r.info; f.mail = r.mail; f.run = r.run || "";
     const pre = $("#fb_infopre"); if (pre) pre.textContent = r.info;
     if (f.run && $("#modal").dataset.kind === "feedback" && !f.sent) { fbKeep(); renderFeedback(); }
@@ -2873,14 +2933,14 @@ function fbPlain() {
 function renderFeedback() {
   const f = S.fb, m = $("#modal");
   let body, foot;
-  const manualMail = `<p class="fbmanual">如果反馈提交失败，请将邮件手动发送至 ${esc(fbMail())}。</p>`;
+  const manualMail = f.unconfirmed ? "" : `<p class="fbmanual">如果反馈提交失败，请将邮件手动发送至 ${esc(fbMail())}。</p>`;
   const fallback = `<div class="btnrow"><button class="btn small" data-m="fbcopy">复制内容</button><button class="btn small" data-m="fbmail">通过邮件客户端发送</button><button class="btn small" data-m="fbaddr">复制邮箱地址</button></div>`;
   if (f.sent && f.note) {
     body = `<p class="lead">${esc(f.note)}</p>
       <div class="fberr">${manualMail}${fallback}</div>`;
     foot = `<span class="spacer"></span><button class="btn primary" data-m="close">确定</button>`;
   } else if (f.sent) {
-    body = `<p class="lead">反馈已发送，感谢支持。</p>`;
+    body = `<p class="lead">反馈服务已接收，感谢支持。</p>`;
     foot = `<span class="spacer"></span><button class="btn primary" data-m="close">确定</button>`;
   } else {
     body = `<div class="fbkinds" role="radiogroup">${FB_KINDS.map(k => `<button class="stchip${f.kind === k ? " on" : ""}" role="radio" aria-checked="${f.kind === k}" data-fbkind="${k}">${k}</button>`).join("")}</div>
@@ -2890,24 +2950,33 @@ function renderFeedback() {
         <details class="fbinfo"><summary>查看内容</summary><pre id="fb_infopre">${esc(f.info || "正在加载…")}</pre></details></div>
       ${f.run ? `<div class="row"><label class="check" style="padding:0"><input type="checkbox" id="fb_run"${f.withRun ? " checked" : ""}> 附带最近一次运行的摘要</label>
         <details class="fbinfo"><summary>查看内容</summary><pre id="fb_runpre">${esc(f.run)}</pre></details></div>` : ""}
-      ${f.err ? `<div class="fberr"><p><b>${esc(f.err)}</b></p>${manualMail}${fallback}</div>` : manualMail}`;
+      ${f.err ? `<div class="fberr"><p><b>${esc(f.err)}</b></p>${manualMail}${f.unconfirmed ? `<button class="btn small" data-m="fbcopy">复制内容</button>` : fallback}</div>` : manualMail}`;
     foot = `<span class="spacer"></span><button class="btn ghost" data-m="close">取消</button>
-      <button class="btn primary" data-m="fbsend"${f.sending ? " disabled" : ""}>${f.sending ? "正在发送…" : "发送"}</button>`;
+      <button class="btn primary" data-m="fbsend"${f.sending ? " disabled" : ""}>${f.sending ? "正在发送…" : f.unconfirmed ? "仍要重发" : "发送"}</button>`;
   }
   m.innerHTML = `<div class="mhead">反馈与建议</div><div class="mbody">${body}</div><div class="mfoot">${foot}</div>`;
 }
 async function sendFeedback() {
   fbKeep(); const f = S.fb;
-  if (f.text.trim().length < 4) { toast("内容过短，请补充说明"); $("#fb_text").focus(); return; }
+  if (f.sending) return;
+  if (Array.from(f.text.trim()).length < 4) { toast("内容过短，请补充说明"); $("#fb_text").focus(); return; }
+  if (f.unconfirmed && !confirm("上次反馈可能已经送达。确定再发送一份吗？")) return;
   f.sending = true; f.err = ""; renderFeedback();
   let r;
   try { r = await api("/api/feedback", { kind: f.kind, text: f.text, contact: f.contact, withInfo: f.withInfo, withRun: !!(f.withRun && f.run) }); }
-  catch (e) { r = { ok: false, err: "发送失败" }; }
+  catch (e) { r = { ok: false, unconfirmed: true, err: "未收到明确回执，反馈可能已经送达。请勿重复发送。" }; }
   f.sending = false;
-  if (r.ok) { f.sent = true; f.note = r.note || ""; }
+  const here = $("#modal").dataset.kind === "feedback";
+  if (here) fbKeep(); // (what was typed while it was being sent stays)
+  if (r.ok) { f.unconfirmed = false; f.sent = true; f.note = r.note || ""; if (!here) toast(f.note || "反馈服务已接收，感谢支持。", 3500); }
   else if (r.input) { toast(r.err, 3500); }
-  else { f.err = r.err || "发送失败"; if (r.mail) f.mail = r.mail; }
-  if ($("#modal").dataset.kind === "feedback") renderFeedback();
+  else {
+    f.unconfirmed = !!r.unconfirmed;
+    f.err = r.err || "发送失败";
+    if (r.mail) f.mail = r.mail;
+    if (!here) toast(f.unconfirmed ? f.err : "反馈未能发送，内容已保留，点此重新打开", 8000, openFeedback);
+  }
+  if (here) { const refocus = focusMark($("#modal")); renderFeedback(); refocus(); }
 
 }
 
@@ -2917,6 +2986,7 @@ async function sendFeedback() {
 function panAddDl() { let v = null; try { v = localStorage.getItem("vrclib.panadddl"); } catch (e) {} return v !== "0"; }
 function openPanAdd(prefill) {
   const m = $("#modal");
+  m.dataset.kind = "panadd"; // (a window that goes on in the background knows its own by this)
   m.innerHTML = `<div class="mhead">添加网盘素材</div><div class="mbody">
     <div class="row"><label>分享链接或分享文本</label><textarea id="pa_text" placeholder="链接: https://pan.baidu.com/s/1xxxx 提取码: abcd，或 Google Drive / Dropbox 链接"></textarea><div class="muted small" id="pa_cloudnote"></div></div>
     <div class="row"><label>提取码</label><input id="pa_pwd" placeholder="选填"></div>
@@ -2926,7 +2996,8 @@ function openPanAdd(prefill) {
   </div><div class="mfoot"><button class="btn ghost" data-m="close">取消</button><button class="btn primary" data-m="panadd">添加</button></div>`;
   showModal();
   $("#pa_text").focus();
-  $("#pa_text").addEventListener("input", e => { const r = parseShareText(e.target.value); if (r.pwd && !$("#pa_pwd").value) $("#pa_pwd").value = r.pwd; });
+  let filled = ""; // the code that came with the text goes with it; one the player typed stays
+  $("#pa_text").addEventListener("input", e => { const r = parseShareText(e.target.value), p = $("#pa_pwd"); if (!p.value || p.value === filled) p.value = filled = r.pwd || ""; });
   $("#pa_dl").addEventListener("change", e => { try { localStorage.setItem("vrclib.panadddl", e.target.checked ? "1" : "0"); } catch (x) {} });
   cloudAddHook();
   if (prefill) { $("#pa_text").value = prefill; $("#pa_text").dispatchEvent(new Event("input")); }
@@ -2969,7 +3040,7 @@ async function finishSetup() {
   const projects = S.setup.projects.filter(c => c.checked).map(c => c.path);
   if (!roots.length) { toast("请至少选择一个素材文件夹"); return; }
   const s = Object.assign({}, S.data.settings, { roots, projectRoots: projects, setupDone: true }, window.I18N ? { lang: I18N.lang } : {});
-  await api("/api/settings", { settings: s });
+  await api("/api/settings", { settings: s, was: Object.assign({}, S.data.settings, { roots: [], projectRoots: [] }) }); // (folders are only added here: what a download added meanwhile stays)
   const stats = !!S.setup.stats;
   await api("/api/stats/consent", { on: stats }).catch(() => {}); // (asked here, not again after an update)
   S.setup = null; $("#modal").dataset.kind = ""; closeModal(true);
@@ -2987,7 +3058,8 @@ function aiProvLabel(c) {
 }
 // ---------- 流水线 (the fifth tab: the AI assistant as an assembly line) ----------
 const KINDS = ["素体", "衣服", "头发", "皮肤", "表情", "配饰", "道具", "光影", "互动", "面捕", "其他"];
-const PIPE = { tool: null, assets: null, pick: {}, kind: {}, extra: [], preset: null, hier: "", noAI: false, text: "", add: "", err: "", fold: undefined, keep: new Set() };
+// (checks: the projects whose scene is being looked at before a run, pipeStart)
+const PIPE = { tool: null, assets: null, pick: {}, kind: {}, extra: [], preset: null, hier: "", noAI: false, text: "", add: "", err: "", fold: undefined, keep: new Set(), checks: new Set() };
 function pipeActive() { return S.view === "pipe" && !!AI.proj; }
 function pipeProject(path) {
   return (S.projs || []).find(x => x.path === path) || ((S.data || {}).projects || []).find(x => x.path === path);
@@ -3160,7 +3232,7 @@ function renderPipeMain() {
     </div>
     <aside class="pchat" id="pipe_chat" aria-label="AI 对话">
       <div class="pchatgrip" data-pchat="grip" title="拖动调整宽度"></div>
-      <header class="pchathd"><b>AI 对话</b><span class="pchatmodel" id="ai_model"></span>
+      <header class="pchathd"><b>AI 对话</b><span class="pchatmodel" id="pchat_model"></span>
         <button class="iconbtn" data-pchat="fold" title="收起 AI 对话" aria-label="收起 AI 对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button></header>
       <button class="pchatopen" data-pchat="fold" title="展开 AI 对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg><span>AI 对话</span><i class="dot" id="pchat_dot"></i></button>
       <div id="ai_cfg"></div>
@@ -3277,7 +3349,7 @@ function aiCfgHTML() {
   const c = AI.cfg || {}, next = aiNext(), pri = w => next === w ? " primary" : "";
   const row = (dot, key, val, btn) => `<div class="airow"><i class="dot ${dot}"></i><span class="k">${key}</span><span class="v">${val}</span>${btn || ""}</div>`;
   let h = "";
-  if (!c.ready) return `<div class="aistat pchatwarn">${row("warn", "AI 服务", "未配置", `<button class="btn small${pri("cfg")}" data-ai="cfg">配置</button>`)}</div>`;
+  if (!c.ready) return `<div class="aistat pchatwarn">${row("warn", "AI 服务", esc(c.setupHint || "未配置"), `<button class="btn small${pri("cfg")}" data-ai="cfg">配置</button>`)}</div>`;
   const vm = esc(c.eyeModel || ""), set = `<button class="btn small ghost" data-ai="cfg">配置</button>`;
   const looks = {
     main: ["ok", "由当前 AI 模型直接识别截图", set],
@@ -3336,7 +3408,7 @@ function aiGroupHTML(list, at) {
     + (shots.length ? `<div class="aistep shotsonly"><span class="shots">${shots.map((n, i) => `<img src="/shot?f=${encodeURIComponent(n)}" data-shot="${i}" data-shots="${esc(shots.join("|"))}" alt="截图 ${i + 1}" title="点击放大" loading="lazy">`).join("")}</span></div>` : "");
 }
 document.addEventListener("toggle", e => {
-  const g = e.target.closest && e.target.closest(".aigroup[data-group]"); if (!g) return;
+  const g = e.target.closest && e.target.closest("details[data-group]"); if (!g) return;
   AI.openGroups = AI.openGroups || new Set();
   if (g.open) AI.openGroups.add(g.dataset.group); else AI.openGroups.delete(g.dataset.group);
 }, true);
@@ -3345,15 +3417,15 @@ document.addEventListener("toggle", e => { if (e.target.classList && e.target.cl
 function aiStepHTML(s, inGroup) {
   if (s.kind === "ask" && s.opts === "outfit") return aiOutfitHTML(s);
   if (s.kind === "ask") {
-    // "once": an operation asked about every time (it deletes, saves, runs code…), without 「本次对话始终允许」
+    // "once": an operation asked about every time (it deletes, saves, runs code…), without 「本次对话始终允许」; detail: every argument of a call the question cannot hold, in view while it waits, folded in the log
     const btns = s.opts === "budget" // the run reached its limit of tokens: go on, or stop here
       ? `<button class="btn small primary" data-ai="allow">继续运行</button><button class="btn small" data-ai="deny">停止</button>`
       : s.opts === "save" // a scene in Unity has unsaved changes: saved on the player's word, then the step again
       ? `<button class="btn small primary" data-ai="allow">保存并继续</button><button class="btn small" data-ai="deny">取消</button>`
-      : s.opts === "skillsmode" // UnitySkills' own mode refused the operation: full permission on the player's word
-      ? `<button class="btn small primary" data-ai="allow">改为完全权限并继续</button><button class="btn small" data-ai="deny">不允许</button>`
+      : s.opts === "skillsmode" || s.opts === "skillsauto" // UnitySkills' own mode refused the operation: another mode on the player's word
+      ? `<button class="btn small primary" data-ai="allow">${s.opts === "skillsauto" ? "改为自动模式并继续" : "改为完全权限并继续"}</button><button class="btn small" data-ai="deny">不允许</button>`
       : `<button class="btn small primary" data-ai="allow">仅本次允许</button>${s.opts === "once" ? "" : `<button class="btn small" data-ai="allowall" title="本次对话中不再询问这项操作">本次对话始终允许</button><button class="btn small" data-ai="allowforever" title="以后执行这项操作不再询问，可在「设置」→「AI 与工具」中撤销">以后都允许</button>`}<button class="btn small" data-ai="deny">拒绝</button>`;
-    return `<div class="aistep ask${s.busy ? " open" : ""}"><div>${esc(s.text)}</div>${s.busy
+    return `<div class="aistep ask${s.busy ? " open" : ""}"><div>${esc(s.text)}${s.detail ? `<details class="askmore"${s.busy ? " open" : ` data-group="ask:${s.at}"${AI.openGroups && AI.openGroups.has("ask:" + s.at) ? " open" : ""}`}><summary>完整内容</summary><pre>${esc(s.detail)}</pre></details>` : ""}</div>${s.busy
       ? `<div class="btnrow">${btns}</div>`
       : `<div class="out">${esc(s.out || "")}</div>`}</div>`;
   }
@@ -3416,7 +3488,7 @@ function aiBtnsHTML() {
 // only the parts that change are redrawn, so what the player is typing stays
 function aiRenderLive() {
   if (!pipeActive() || !$("#pipe_belt")) return;
-  const parts = { pipe_belt: pipeBeltHTML(), pipe_hacts: pipeHactsHTML(), ai_stat: aiStatHTML(), ai_cfg: aiCfgHTML(), ai_model: aiModelHTML(), ai_result: aiResultHTML(), ai_log: aiLogHTML(), ai_btns: aiBtnsHTML(), recipe_acts: window.recipeActsHTML ? recipeActsHTML() : "",
+  const parts = { pipe_belt: pipeBeltHTML(), pipe_hacts: pipeHactsHTML(), ai_stat: aiStatHTML(), ai_cfg: aiCfgHTML(), pchat_model: aiModelHTML(), ai_result: aiResultHTML(), ai_log: aiLogHTML(), ai_btns: aiBtnsHTML(), recipe_acts: window.recipeActsHTML ? recipeActsHTML() : "",
     pipe_est: window.aiEstimateHTML ? aiEstimateHTML() : "", gpt_use: window.gptComposerHTML ? gptComposerHTML() : "" };
   for (const id in parts) {
     const el = $("#" + id); if (!el || el.dataset.h === parts[id]) continue;
@@ -3426,7 +3498,12 @@ function aiRenderLive() {
     if (id === "ai_log") el.scrollTop = atEnd ? el.scrollHeight : top;
     refocus();
   }
-  const go = $("#pipe_go"); if (go) { go.classList.toggle("primary", aiNext() === "dress"); go.disabled = !!(AI.sess || {}).busy; }
+  const go = $("#pipe_go");
+  if (go) {
+    const checking = PIPE.checks.has(AI.proj.path), label = checking ? "正在检查场景…" : "运行流水线";
+    go.classList.toggle("primary", aiNext() === "dress"); go.disabled = checking || !!(AI.sess || {}).busy;
+    if (go.dataset.label !== label) { go.dataset.label = label; $("span", go).textContent = label; }
+  }
   // a question waiting for the player: the folded conversation says so, and opens
   const asking = ((AI.sess || {}).steps || []).some(s => s.kind === "ask" && s.busy), dot = $("#pchat_dot");
   if (dot) dot.className = "dot" + (asking ? " warn" : (AI.sess || {}).busy ? " run" : "");
@@ -3478,22 +3555,32 @@ async function aiSend() {
 }
 async function pipeStart() {
   const p = AI.proj, k = (AI.sess || {}).kit || {}, noAI = $("#pipe_noai").checked, hierarchy = $("#pipe_hier").value.trim();
+  if (PIPE.checks.has(p.path)) return;
   const picked = pipePicked();
   if (!picked.length) { toast("请先在「素材」中勾选要装配的素材", 4500); const s = $("#stn2"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   if (!noAI && !AI.cfg.ready) { toast("请先配置 AI 服务，或勾选「不使用 AI」"); pipeKeep(); AI.back = p.path; return openAICfg(); }
   if (!k.alive) { toast(k.hint || "Unity 尚未连接", 5000); const s = $("#stn1"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   pipeKeep();
-  const avatar = await pipeScene(p);
-  if (avatar === null) return;
-  const rows = pipePicked();
-  await aiRun({ mode: "dress", assets: rows.map(a => ({ folder: a.folder, kind: a.kind, name: a.name })), hierarchy, noAI, avatar });
+  // the check can take minutes after an import: another project chosen meanwhile (or this one again, whose ticks are
+  // new then) does not get the run
+  const pick = PIPE.pick, gone = () => !AI.proj || AI.proj.path !== p.path || PIPE.pick !== pick;
+  PIPE.checks.add(p.path); aiRenderLive();
+  try {
+    const avatar = await pipeScene(p, gone);
+    if (gone()) { toast(`已切换工程，「${p.name}」的流水线未运行`, 5000); return; }
+    if (avatar === null) return;
+    const rows = pipePicked();
+    await aiRun({ mode: "dress", assets: rows.map(a => ({ folder: a.folder, kind: a.kind, name: a.name })), hierarchy, noAI, avatar });
+  } finally { PIPE.checks.delete(p.path); aiRenderLive(); }
 }
 // The scene before the run (/api/pipe/precheck): with no model in it, a 素体 must be ticked — the only one there is
 // is ticked for the player, one without a whole model (a tool package) is refused; with several models, the player
-// picks the one to dress. "" = go on as it is, null = not started (the reason told).
-async function pipeScene(p) {
+// picks the one to dress. "" = go on as it is, null = not started (the reason told). gone(): another project is in
+// view by now, and nothing is asked or ticked there.
+async function pipeScene(p, gone) {
   const bases = pipeRows().filter(a => a.kind === "素体");
   let r; try { r = await api("/api/pipe/precheck", { project: p.path, folders: bases.map(a => a.folder).slice(0, 20) }); } catch (e) { r = null; }
+  if (gone()) return null;
   if (!r || !r.ok) return ""; // (the run says what is wrong)
   const avs = r.avatars || [], whole = r.whole || {}, toList = () => { const s = $("#stn2"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); };
   if (avs.length > 1) return pipeChooseAvatar(avs);
@@ -3646,9 +3733,9 @@ async function aiAction(b) {
     b.disabled = true; out.className = "aitest"; out.textContent = what === "test" ? "正在连接…" : "正在获取模型列表…";
     let r; try { r = await api("/api/ai/" + what, body); } catch (e) { r = { ok: false, err: "程序无响应" }; }
     b.disabled = false;
-    if (!$("#ai_test")) return;
-    if (!r.ok) { if (!(window.gptTestErr && gptTestErr(out, r))) { out.className = "aitest err"; out.textContent = r.err; } return; }
-    if (what === "test") { out.className = "aitest ok"; out.textContent = r.note; return; }
+    if ($("#ai_test") !== out || !AI.cfgForm) return; // a different provider or dialog is open
+    if (!r.ok) { if (!(window.gptTestErr && gptTestErr(out, r))) aiCfgStatus(r.err); else out.scrollIntoView({ block: "nearest" }); return; }
+    if (what === "test") return aiCfgStatus(r.note, true);
     AI.cfgForm.models[body.provider] = r.models;
     (AI.cfgForm.names || (AI.cfgForm.names = {}))[body.provider] = r.names || null; // (ChatGPT: the names OpenAI gives them)
     out.className = "aitest ok"; out.textContent = `已获取 ${r.models.length} 个模型，请在列表中选择`;
@@ -3679,14 +3766,28 @@ async function aiAction(b) {
   }
   if (what === "cfgsave" || what === "keyclear" || what === "vkeyclear") {
     const body = aiCfgBody(), x = AI.cfgForm.vision;
+    if (what === "cfgsave" && body.provider === "chatgpt" && !(AI.cfg.chatgpt || {}).plan) {
+      return aiCfgStatus((AI.cfg.chatgpt || {}).signedIn ? "请先为 ChatGPT 账号启用套餐额度" : "请先登录 ChatGPT 账号。使用 API Key 时请选择对应的服务商。");
+    }
     if (what === "keyclear") body.key = ""; else if (!body.key) delete body.key;
     body.vision = aiVisionBody();
     if (what === "vkeyclear") body.visionKey = ""; else if (x.key.trim()) body.visionKey = x.key.trim();
     if (AI.cfgForm.think != null) body.think = AI.cfgForm.think;
-    const r = await api("/api/ai/save", body);
-    if (!r.ok) { const out = $("#ai_test"); out.className = "aitest err"; out.textContent = r.err; return; }
-    AI.cfg = r.ai;
+    const out = $("#ai_test");
+    b.disabled = true;
+    let r;
+    try { r = await api("/api/ai/save", body); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+    b.disabled = false;
+    if (r.ok) AI.cfg = r.ai;
+    if ($("#ai_test") !== out || !AI.cfgForm) return;
+    if (!r.ok) return aiCfgStatus(r.err);
     if (what === "keyclear" || what === "vkeyclear") { AI.cfgForm = null; toast("已清除保存的 API Key"); return openAICfg(); }
+    if (!AI.cfg.ready) {
+      // A draft can have a valid key without a model. Keep the form open, with only the saved key's tail.
+      AI.cfgForm.vals[body.provider].key = ""; x.key = "";
+      await openAICfg(true);
+      return aiCfgStatus(AI.cfg.setupHint || "未配置");
+    }
     toast("已保存");
     if (!AI.back && AI.cfg.ready && S.view !== "pipe") { AI.cfgForm = null; return openAIPick(); } // set up from the settings: which project is it for?
     return aiCfgDone();
@@ -3714,7 +3815,7 @@ function unityDirsMerge(dirs) {
   const ta = $("#s_unitydirs"); if (!ta) return;
   const have = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean), key = s => s.toLowerCase().replace(/[\\/]+$/, "");
   const known = new Set(have.map(key)), add = (dirs || []).filter(d => d && !known.has(key(d)));
-  if (add.length) ta.value = have.concat(add).join("\n");
+  if (add.length) { ta.value = have.concat(add).join("\n"); if (S.setWas) S.setWas.unityDirs = (S.setWas.unityDirs || []).concat(add); } // (shown now: taken out of the list again, one goes)
 }
 function unityFoundHTML(t) {
   if (!t) return "";
@@ -3843,7 +3944,7 @@ function renderNP() {
     if (j.stage === "done") tail = `<div class="impres ok"><div>工程创建完成：<b>${esc(j.name)}</b></div><div class="small">${esc(j.path)}</div>
         ${(j.packages || []).length ? `<div class="small">已安装 ${j.packages.length} 个包：${j.packages.map(esc).join("、")}</div>` : ""}
         ${(j.notes || []).map(n => `<div class="small${/未|没|失败|无法|不了|出错|跳过/.test(n) ? " warnline" : ""}">${esc(n)}</div>`).join("")}</div>`;
-    else if (j.stage === "failed") tail = `<div class="impres err"><div>${esc(j.err || "创建失败")}</div>${(j.notes || []).map(n => `<div class="small">${esc(n)}</div>`).join("")}<div class="small">已创建的文件保留在 ${esc(j.path)}，可删除后重试。</div></div>`;
+    else if (j.stage === "failed") tail = `<div class="impres err"><div>${esc(j.err || "创建失败")}</div>${(j.notes || []).map(n => `<div class="small">${esc(n)}</div>`).join("")}<div class="small">未完成的工程文件已清理，可返回修改后重试。</div></div>`;
     else if (choose) tail = `<div class="impchoose"><div>${impChooseHead(imp, "该素体包含多个版本，请选择要导入的版本：")}</div>
         ${impChoiceRows(imp.choices, "data-ipick", c => c.pick)}
         <div class="btnrow"><button class="btn small primary" data-np="impgo">导入所选</button><button class="btn small ghost" data-np="impskip">不导入素体</button></div></div>`;
@@ -3874,7 +3975,12 @@ function renderNP() {
     <div class="npenv">${unity}<br>${alcom}</div>
   </div><div class="mfoot"><button class="btn ghost" data-m="close">取消</button><button class="btn primary" data-np="create">创建</button></div>`;
 }
-function renderNPLive() { if ($("#modal").dataset.kind === "np" && $("#modal").classList.contains("on")) renderNP(); }
+// drawn again while it is open: what is typed and ticked in the form and the caret stay
+function renderNPLive() {
+  const m = $("#modal"); if (m.dataset.kind !== "np" || !m.classList.contains("on")) return;
+  npKeep(); const refocus = focusMark(m);
+  renderNP(); refocus();
+}
 document.addEventListener("change", e => { if (e.target.id === "np_from") npFromPick(e.target.value); });
 async function npAction(b) {
   const what = b.dataset.np, j = npJob();
@@ -4008,6 +4114,12 @@ function aiVisionHTML() {
     ${x.mode === "off" ? "" : `<div class="btnrow">${x.mode !== "other" ? `<button class="btn small" data-ai="vtest" data-who="main">测试主模型识图</button>` : ""}${other ? `<button class="btn small" data-ai="vtest" data-who="other">测试视觉模型</button>` : ""}</div>
     <div class="aitest" id="ai_vtest" role="status"></div>`}</div>`;
 }
+function aiCfgStatus(text, ok = false) {
+  const out = $("#ai_test"); if (!out) return;
+  out.className = "aitest " + (ok ? "ok" : "err");
+  out.textContent = text;
+  out.scrollIntoView({ block: "nearest" });
+}
 function aiCfgDone() {
   AI.cfgForm = null;
   closeModal();
@@ -4033,6 +4145,7 @@ async function openAICfg(keep) {
     ${gpt ? `${gptCardHTML()}<input type="hidden" id="ai_base" value=""><input type="hidden" id="ai_key" value="">` : `<div class="row"><label for="ai_base">接口地址</label><input id="ai_base" value="${esc(v.base)}" placeholder="${esc(info.base)}" autocomplete="off" spellcheck="false"></div>
     <div class="row"><label for="ai_key">API Key${tail ? `<span class="muted small">　已保存（${esc(tail)}）</span>` : ""}</label>
       <div class="inline"><input id="ai_key" type="password" value="${esc(v.key)}" placeholder="${tail ? "留空则沿用已保存的 Key" : "粘贴 API Key"}" autocomplete="off" spellcheck="false">${tail ? `<button class="btn small" data-ai="keyclear">清除</button>` : ""}</div></div>`}
+    ${f.provider === "openai" ? `<div class="hint2">使用 OpenAI 或兼容服务的 API Key 无需登录 ChatGPT。请同时选择或填写模型。</div>` : ""}
     <div class="row"><label for="ai_model">模型</label>
       <div class="inline"><input id="ai_model" value="${esc(v.model)}" placeholder="${esc(info.model || "点击「选择模型」选取，或直接填写模型名称")}" autocomplete="off" spellcheck="false" aria-controls="ai_modelist"><button class="btn small" data-ai="models" aria-expanded="false">选择模型 ▾</button></div>
       <div class="modelist" id="ai_modelist" hidden></div>
@@ -4082,7 +4195,7 @@ document.addEventListener("click", async e => {
   if (au && window.aiUsageAct) { aiUsageAct(au); return; }
   if (t.closest("#btnDLMissing")) {
     const list = [...new Map((S.data.assets || []).filter(a => missingPurchase(a) && matches(a)).map(a => [a.purchase.id, a])).values()];
-    if (!confirm(`下载这 ${list.length} 件已购商品？文件将保存到 ${S.data.dlDir}。`)) return;
+    if (!confirm(`下载这 ${list.length} 件已购商品？文件将保存到 ${S.data.dlDir || "素材文件夹"}。`)) return;
     S.dlAsked = Date.now();
     const r = await api("/api/booth/download/missing", { items: list.map(a => a.purchase.id) });
     toast(r.n ? `开始下载 ${r.n} 个文件` : "没有可下载的文件"); poll(true); return;
@@ -4140,11 +4253,11 @@ document.addEventListener("click", async e => {
   if (sc && S.view === "shop") {
     const [set, v] = sc.dataset.sc !== undefined ? [S.shop.cats, sc.dataset.sc] : sc.dataset.sb !== undefined ? [S.shop.bases, sc.dataset.sb] : [S.shop.styles, sc.dataset.ss];
     set.has(v) ? set.delete(v) : set.add(v);
-    if (S.web.open.shop) closeWeb();
+    if (S.web.open.shop) { S.web.back = null; closeWeb(); } // (the list was asked for: not back to where the page came from)
     saveUI(); renderShopSide(); shopSoon(); return;
   }
   if (t.closest("#shAllBases")) { S.shop.allBases = true; renderShopSide(); return; }
-  if (t.closest("#shopClear")) { if (S.web.open.shop) closeWeb(); const sh = S.shop; sh.cats.clear(); sh.bases.clear(); sh.styles.clear(); sh.q = ""; $("#q").value = ""; saveUI(); renderShopSide(); shopSearch(true); return; }
+  if (t.closest("#shopClear")) { if (S.web.open.shop) { S.web.back = null; closeWeb(); } const sh = S.shop; sh.cats.clear(); sh.bases.clear(); sh.styles.clear(); sh.q = ""; $("#q").value = ""; saveUI(); renderShopSide(); shopSearch(true); return; }
   if (t.closest("#shopMore")) { S.shop.page++; shopSearch(false); return; }
   const scard = t.closest(".shopcard");
   if (scard && !t.closest(".drawer")) { openShopItem(scard.dataset.shop); return; }
@@ -4182,7 +4295,7 @@ document.addEventListener("click", async e => {
   const side = t.closest(".side [data-cat], .side [data-usage], .side [data-share], .side [data-root], .side [data-base], .side [data-purchase], .side [data-style], .side [data-recent], .side [data-blink]");
   if (side) {
     const ds = side.dataset;
-    if (S.web.open.lib) closeWeb();
+    if (S.web.open.lib) { S.web.back = null; closeWeb(); } // (the list was asked for: not back to where the page came from)
     if (ds.recent !== undefined) S.recent = S.recent === ds.recent ? "" : ds.recent;
     // a second click on the one in use goes back up: a category to 全部, a style to its category
     const again = (cur, v) => cur === v ? "all" : v;
@@ -4216,18 +4329,18 @@ document.addEventListener("click", async e => {
 
   if (t.closest("#btnBulk")) { S.bulk = { keys: new Set(), last: null }; closeDrawer(); return renderGrid(); }
   if (t.closest("#bulkDone")) { S.bulk = null; return renderGrid(); }
-  if (t.closest("#bulkAll")) { for (const u of bulkUnits()) S.bulk.keys.add(unitKey(u.primary)); return bulkRefresh(); }
+  if (t.closest("#bulkAll")) { for (const u of bulkUnits()) bulkTick(u); return bulkRefresh(); }
   if (t.closest("#bulkNone")) { S.bulk.keys.clear(); S.bulk.last = null; return bulkRefresh(); }
   const bk = t.closest("[data-bulk]");
   if (bk && S.bulk) {
-    const n = S.bulk.keys.size, what = bk.dataset.bulk;
+    const n = countUnits(bulkAssets()), what = bk.dataset.bulk;
     if (what === "hide") return bulkApply({ hidden: true }, () => `已隐藏 ${n} 个，可在左侧勾选「显示已隐藏」查看`);
     if (what === "show") return bulkApply({ hidden: false }, () => `已取消隐藏 ${n} 个`);
     if (what === "nobooth") return bulkApply({ noBooth: true }, () => `已将 ${n} 个标记为非 Booth 商品`);
     if (what === "ignore") {
-      const local = bulkAssets().filter(isLocal).length;
-      if (!local) { toast("所选素材均不在本地文件夹中"); return; }
-      if (!confirm(`排除这 ${local} 个素材所在的文件夹？后续扫描将跳过这些文件夹，文件不会被删除，可在设置的「手动调整」中恢复。`)) return;
+      const local = bulkAssets().filter(isLocal), who = bulkNames(local.map(a => a.key));
+      if (!local.length) { toast("所选素材均不在本地文件夹中"); return; }
+      if (!confirm(`排除这 ${local.length} 个素材所在的文件夹？后续扫描将跳过这些文件夹，文件不会被删除，可在设置的「手动调整」中恢复。\n\n包括：${who.text}${who.more ? `，另有 ${who.more} 个` : ""}`)) return;
       return bulkApply({ ignore: true }, r => `已排除 ${r.ignored} 个，正在重新扫描`);
     }
     if (what === "delete") {
@@ -4442,14 +4555,27 @@ document.addEventListener("click", async e => {
     if (b.dataset.m === "fbaddr") return copyText(fbMail(), "已复制邮箱地址");
     if (b.dataset.m === "fbmail") {
       fbKeep(); const f = S.fb;
-      return openURL(`mailto:${fbMail()}?subject=${encodeURIComponent(`[${S.data.appName || "MioVRCA"} ${S.data.version}] ${f.kind}`)}&body=${encodeURIComponent(fbPlain().slice(0, 1800))}`);
+      const to = `mailto:${fbMail()}?subject=${encodeURIComponent(`[${S.data.appName || "MioVRCA"} ${S.data.version}] ${f.kind}`)}`;
+      const body = fbPlain(), url = to + "&body=" + encodeURIComponent(body);
+      if (url.length <= 1800) return openURL(url);
+      if (!confirm("邮件正文较长。复制完整内容并打开邮件客户端吗？请在正文中粘贴后发送。")) return;
+      try { await clipWrite(body); }
+      catch (e) { toast("复制失败"); return; }
+      toast("已复制，请粘贴到邮件正文后发送", 8000);
+      return openURL(to);
     }
     if (b.dataset.m === "uppage") { openURL((S.upd && S.upd.info && S.upd.info.url) || (S.data.update && S.data.update.url) || S.data.releases); return; }
     if (b.dataset.m === "upskip") { await api("/api/update/skip", { version: (S.data.update || {}).version || "" }); closeModal(); toast("已跳过版本 " + ((S.data.update || {}).version || "")); load(); return; }
     if (b.dataset.m === "upgo") {
-      const r = await api("/api/update/apply", {});
+      const was = ((S.data.tasks || []).find(x => x.name === "update") || {}).ended;
+      if (typeof SV !== "undefined" && SV.exp && SV.exp.busy && !confirm("宣传视频正在进行，更新后将中断。\n\n确定要更新吗？")) return; // (encoded in this page: the program does not know of it)
+      let r = await api("/api/update/apply", {});
+      while (!r.ok && r.ask && r.ticket) { // the update would break something off: the player decides
+        if (!confirm(r.ask)) return;
+        r = await api("/api/update/apply", { anyway: true, ticket: r.ticket });
+      }
       if (!r.ok) { toast(r.err || "无法开始更新", 4000); return; }
-      S.updWatch = true; poll(true); renderUpdateModal(); return;
+      S.updWatch = true; S.updEnded = was; poll(true); renderUpdateModal(); return;
     }
     if (b.dataset.m === "checkupd") { closeModal(); return openUpdate(true); }
     if (b.dataset.m === "allnotes") { closeModal(); return openUpdate(false); }
@@ -4498,17 +4624,18 @@ document.addEventListener("click", async e => {
     }
     if (b.dataset.m === "save") {
       const lines = id => $(id).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      const s = Object.assign({}, S.data.settings, { roots: lines("#s_roots"), projectRoots: lines("#s_proj"), unityDirs: lines("#s_unitydirs"), proxy: $("#s_proxy").value.trim(),
+      const o = S.setWas || S.data.settings; // (as the form was opened: S.data may have been read anew since)
+      const s = Object.assign({}, o, { roots: lines("#s_roots"), projectRoots: lines("#s_proj"), unityDirs: lines("#s_unitydirs"), proxy: $("#s_proxy").value.trim(),
         autoBooth: $("#s_auto").checked, manualRescan: !$("#s_rescan").checked, bases: lines("#s_bases"),
         hideZh: !$("#s_zh").checked, noAutoMatch: !$("#s_match").checked, windowMode: $("#s_win").value, styles: lines("#s_styles"),
         noUpdateCheck: !$("#s_upd").checked, noWatch: !$("#s_watch").checked, noSync: !$("#s_sync").checked,
         downloadDir: $("#s_dldir").value.trim(), noExtract: !$("#s_extract").checked, keepZip: $("#s_keepzip").checked,
         closeQuit: $("#s_close").value === "quit", noGpu: $("#s_nogpu").checked, noSound: !$("#s_sound").checked, noAIHelp: !$("#s_aihelp").checked, failReports: $("#s_failrep").checked });
-      const o = S.data.settings, same = (x, y) => JSON.stringify(x || []) === JSON.stringify(y || []);
+      const same = (x, y) => JSON.stringify(x || []) === JSON.stringify(y || []);
       const noRescan = same(s.roots, o.roots) && same(s.projectRoots, o.projectRoots) && same(s.bases, o.bases) && s.autoBooth === o.autoBooth;
       const clip = $("#s_clip").checked;
-      await api("/api/settings", { settings: s, noRescan });
-      if ($("#s_runstats").checked !== !!o.runStats) await api("/api/stats/consent", { on: $("#s_runstats").checked }); // (with its id, and the failure reports)
+      await api("/api/settings", { settings: s, was: o, noRescan });
+      if ($("#s_runstats").checked !== !!o.runStats) await api("/api/stats/consent", { on: $("#s_runstats").checked, failReports: s.failReports }); // (with its id)
       if (clip !== !o.noXyClip) await api("/api/xy/prefs", { clip }); // (the offer of copied links has a route of its own: /api/settings leaves it as it is)
       closeModal(); toast(!!s.noGpu !== !!o.noGpu ? "已保存，重启 MioVRCA 后生效" : noRescan ? "已保存" : "已保存，正在重新扫描"); noRescan ? load() : poll(true);
     }
@@ -4547,7 +4674,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "showHiddenProj") { S.showHiddenProj = e.target.checked; renderProjGrid(); }
   if (e.target.id === "s_skmodesel") return skillsModeSet(e.target);
   if (e.target.id === "bulkCat" && S.bulk && e.target.value) {
-    const v = e.target.value, n = S.bulk.keys.size;
+    const v = e.target.value, n = countUnits(bulkAssets());
     return bulkApply({ category: v === "__auto" ? "" : v }, () => v === "__auto" ? `已恢复 ${n} 个的自动分类` : `已将 ${n} 个移至「${v}」`);
   }
   if (e.target.id === "sort") { S.sort = e.target.value; saveUI(); renderGrid(); }
@@ -4632,7 +4759,11 @@ $("#q").addEventListener("input", e => {
 });
 $("#q").addEventListener("keydown", e => {
   if (e.key !== "Enter") return;
-  if (S.view === "shop") { clearTimeout(qTimer); if (S.web.open.shop) closeWeb(); S.shop.q = e.target.value.trim(); shopSearch(true); }
+  if (S.view === "shop") { // (what is typed is read first: closing the page may write into the box; and not back to where the page came from)
+    const q = e.target.value.trim(); clearTimeout(qTimer);
+    if (S.web.open.shop) { S.web.back = null; closeWeb(); }
+    S.shop.q = q; shopSearch(true);
+  }
   if (S.view === "xianyu") { const q = e.target.value.trim(); S.web.xq = q; saveUI(); openWeb(q ? XY_BASE + "/search?q=" + encodeURIComponent(q) : XY_HOME, "xianyu"); }
 });
 $("#shopSort").value = S.shop.sort;

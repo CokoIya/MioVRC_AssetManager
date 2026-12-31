@@ -33,13 +33,13 @@ function ocLoad() {
 function ocSave() { try { localStorage.setItem(OC_KEEP, JSON.stringify(OC.items)); } catch (_) {} }
 // decided before the start, so the run goes on by itself: the base's own clothes, and the base's original menus
 const OC_OPTS = "mio.oneclick.opts";
-OC.opts = { baseOutfit: "", originalMenus: "keep" }; // ("" until the player picks: the base's remembered choice, else 做成菜单)
+OC.opts = { baseOutfit: "", originalMenus: "keep" }; // ("" until the player picks: the base's remembered choice, 运行时询问 for a base whose choice was not kept, else 做成菜单)
 try { Object.assign(OC.opts, JSON.parse(localStorage.getItem(OC_OPTS) || "{}")); } catch (_) {}
 function ocOptsSave() { try { localStorage.setItem(OC_OPTS, JSON.stringify(OC.opts)); } catch (_) {} }
 function ocOptsHTML() {
   if (!OC.items.some(i => i.group === "base")) return "";
   const known = (OC.est && OC.est.baseOutfit) || {}, clothes = OC.items.some(i => i.group === "clothes");
-  const picked = OC.opts.baseOutfit || known.remembered || "menu", bo = picked === "nude" && !known.nude ? "menu" : picked;
+  const picked = OC.opts.baseOutfit || known.remembered || (known.ask ? "ask" : "menu"), bo = picked === "nude" && !known.nude ? "menu" : picked;
   const opt = (v, t, cur) => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`;
   const outfit = clothes ? `<label class="ocopt"><span>原装衣服</span><select data-oc="bo" aria-label="原装衣服">${opt("menu", "做成菜单", bo)}${opt("remove", "移除", bo)}${opt("keep", "保持不变", bo)}${known.nude ? opt("nude", "改用不带衣服的版本", bo) : ""}${opt("ask", "运行时询问", bo)}</select></label>` : "";
   const menus = `<label class="ocopt"><span>原菜单</span><select data-oc="om" aria-label="原菜单">${opt("keep", "全部保留", OC.opts.originalMenus)}${opt("ask", "运行时让我选", OC.opts.originalMenus)}</select></label>`;
@@ -129,7 +129,7 @@ function ocBarHTML() {
   }).join("") + (OC.items.length > 7 ? `<span class="octh more">+${OC.items.length - 7}</span>` : "");
   return `<div class="ocbar"><b>改模篮</b><span class="octhumbs" title="${esc(counts.map(([t, n]) => `${t} ${n}`).join(" · "))}">${thumbs}</span>
     <span class="ocbits${over ? " over" : ""}">${ocTerm("params", total === null ? "参数 —" : `参数 ${total} / ${limit}`)}</span>${OC.est && OC.est.minutes ? `<span class="ocmins" title="按所有玩家的运行记录估算">${esc(`预计约 ${OC.est.minutes} 分钟`)}</span>` : ""}
-    <span class="grow"></span>${ocNoBase() ? `<button class="btn small ghost" data-nb="bases">还没有素体</button>` : ""}${OC.job ? `<button class="btn small" data-oc="progress">${ocActive(OC.job) ? "查看进度" : "上次创建"}</button>` : ""}
+    <span class="grow"></span>${ocNoBase() ? `<button class="btn small ghost" data-nb="bases">还没有素体</button>` : ""}${OC.job ? `<button class="btn small" data-oc="progress">${OC.job.state === "need_player" ? "需要你确认" : ocActive(OC.job) ? "查看进度" : "上次创建"}</button>` : ""}
     <button class="btn small ghost" data-oc="toggle" aria-expanded="${OC.open}">${OC.open ? "收起" : "展开"}</button>
     <button class="btn small primary" data-oc="start"${ocCanStart() ? "" : " disabled"}>一键创建</button></div>`;
 }
@@ -161,6 +161,7 @@ function ocPanelHTML() {
 }
 function ocDraw() {
   const grid = $("#grid"); if (!grid) return;
+  OC.bar = ocMark(OC.job); // (the state of the job the bar shows)
   if (OC.items.length && !OC.tool && !OC.toolAsked) { OC.toolAsked = true; ocTools().then(() => ocDraw()); }
   let el = $("#oc_dock");
   if (!el) { el = document.createElement("div"); el.id = "oc_dock"; el.className = "ocdock"; grid.after(el); }
@@ -168,7 +169,7 @@ function ocDraw() {
   if (S.view !== "lib") { el.hidden = true; return; } // (the library's: other pages would have it over their own content)
   el.hidden = false;
   const keep = typeof ocbKeep === "function" ? ocbKeep(el) : null; // (the Booth address being typed in, ocbooth.js)
-  put(el, ocBarHTML() + (OC.open ? ocPanelHTML() : ""));
+  put(el, ocBarHTML() + (OC.target && OC.items.length ? `<p class="muted small" style="margin:0;padding:0 16px 12px">场景中已有该素体时，会直接修改这个模型，并在每一步之后保存它所在的场景。如需退回，请使用「撤销这次改动」或时光机。</p>` : "") + (OC.open ? ocPanelHTML() : "")); // (a creation in the player's own project may save their scene: said before it starts)
   if (keep) keep();
 }
 
@@ -190,7 +191,7 @@ function ocStartBody() {
   return Object.assign(OC.target ? { basket: ocBasket(), target: OC.target } : { basket: ocBasket(), parent: ocDir() }, opts);
 }
 async function ocStart() {
-  if (!ocCanStart() || OC.sending) return;
+  if (!ocCanStart() || OC.sending) return; if (OC.target && S.view !== "lib") return setView("lib"); // (from the palette on another page: the basket says first that a scene of the player's may be saved)
   OC.sending = true;
   const t = await ocTools();
   OC.sending = false;
@@ -211,6 +212,7 @@ async function ocGo() {
 const OC_TOOLS = [["hub", "Unity Hub", "选择 Unity Hub 的安装位置"], ["unity", "Unity", "选择 Unity 的安装位置"], ["alcom", "ALCOM", "选择 ALCOM 的安装位置"]];
 function ocPrepOpen() {
   const m = $("#modal"); m.dataset.kind = "ocprep"; m.classList.add("ocwin");
+  m._h = ""; // (another window may have filled the modal since this one was last drawn the same)
   ocPrepDraw(); showModal();
   if (OC.toolJob && !["done", "failed"].includes(OC.toolJob.stage)) ocToolWatch();
 }
@@ -288,7 +290,8 @@ function ocSetTarget(dir) {
 // the job as the program has it: a GET, which needs the page's token too (api() sends it with a POST only; without
 // it the program answers 403 and the page reloads itself)
 async function ocStatus() {
-  const r = await fetch("/api/oneclick/status", { headers: { "X-Token": window.API_TOKEN } });
+  // (open: the player looks at the job's window, so what happens to the job needs no notice)
+  const r = await fetch("/api/oneclick/status" + (ocWindow() && document.hasFocus() ? "?open=1" : ""), { headers: { "X-Token": window.API_TOKEN } });
   if (!r.ok) throw new Error("status " + r.status);
   return r.json();
 }
@@ -302,19 +305,36 @@ function ocJobOpen() {
 }
 async function ocPoll() {
   const m = $("#modal");
-  if (!m.classList.contains("on") || m.dataset.kind !== "oneclick") { clearInterval(OC.poll); m.classList.remove("ocwin"); return; }
+  if (!ocWindow()) { clearInterval(OC.poll); m.classList.remove("ocwin"); ocFollow(0); return; }
   let r; try { r = await ocStatus(); } catch (_) { return; }
   if (r.ok && r.job) { OC.job = r.job; ocJobDraw(); }
   if (OC.job && ["done", "stopped", "failed"].includes(OC.job.state) && !ocQuestBusy(OC.job) && !(OC.quest && OC.quest.sending)) clearInterval(OC.poll);
   if (OC.job && OC.job.state === "failed" && OC.job.report) ocReportRecheck(OC.job.id);
 }
+function ocWindow() { const m = $("#modal"); return !!m && m.classList.contains("on") && m.dataset.kind === "oneclick"; }
+// what the bar shows of a job: it is drawn again when this changes
+function ocMark(j) { return j ? [j.id, j.state, ocQuestBusy(j)].join() : ""; }
+// With its window closed a job goes on: it is asked for every 5 seconds until it ends, so the bar says when it is over
+// or waits for an answer. A paused one changes only from its window; a page hidden for ten minutes asks again once it
+// is seen.
+function ocFollow(wait) {
+  clearTimeout(OC.follow);
+  if (!ocActive(OC.job) || OC.job.state === "paused" || ocWindow()) return;
+  OC.follow = setTimeout(async () => {
+    if (ocWindow() || (OC.hidden && Date.now() - OC.hidden > 600000)) return;
+    const was = OC.job; let r; try { r = await ocStatus(); } catch (_) { r = {}; }
+    if (r.ok && r.job && OC.job === was) { OC.job = r.job; if (OC.bar !== ocMark(r.job)) ocDraw(); }
+    ocFollow(5000);
+  }, wait);
+}
+document.addEventListener("visibilitychange", () => { OC.hidden = document.hidden ? Date.now() : 0; if (!document.hidden) ocFollow(0); });
 function ocStepHTML(s) {
   const pct = s.status === "running" && s.progress > 0 ? `<span class="ocprog"><i style="width:${Math.max(0, Math.min(100, s.progress))}%"></i></span>` : "";
   // (a finished step's time, as the run log says it)
   const took = s.status === "done" && s.seconds >= 1 && typeof aiTook === "function" ? `<span class="octook" data-i18n="off">${esc(aiTook(s.seconds * 1000))}</span>` : "";
   return `<li class="ocstep ${esc(s.status)}"><i aria-hidden="true"></i><span class="nm">${esc(s.name)}</span>${pct}${took}${s.message ? `<span class="msg">${esc(s.message)}</span>` : ""}${s.status === "failed" ? ocActionHTML(s.action) : ""}</li>`;
 }
-const OC_ACTIONS = { update_plugin: "更新插件", reconnect: "重新连接", open_unity: "打开 Unity", install_android: "安装 Android 模块", open_quest: "打开 Quest 页", signin_sdk: "打开 SDK 面板" };
+const OC_ACTIONS = { update_plugin: "更新插件", reconnect: "重新连接", open_unity: "打开 Unity", install_android: "安装 Android 模块", open_quest: "打开 Quest 页", signin_sdk: "打开 SDK 面板", save_scene: "保存并继续" };
 function ocActionHTML(action) {
   return Object.hasOwn(OC_ACTIONS, action) ? `<button class="btn small ocaction" data-oc="action" data-action="${action}"${OC.fixBusy ? " disabled" : ""}>${OC_ACTIONS[action]}</button>` : "";
 }
@@ -330,7 +350,7 @@ async function ocAction(j, action) {
     if (!r.ok) OC.fix = { id: j.id, err: r.err || "操作未完成", action: r.action };
     ocJobDraw();
   }
-  if (r.ok) toast(r.note || "操作已完成，请重试", 5000);
+  if (r.ok && action === "save_scene") { if (OC.up && OC.up.id === j.id && OC.up.action === action) return ocUploadGo(j); OC.quest = { id: j.id, ready: true }; return ocQuestUpload(j); } else if (r.ok) toast(r.note || "操作已完成，请重试", 5000); // (「保存并继续」: the upload that was asked for goes on)
 }
 function ocNeedHTML(n) {
   let body = "";
@@ -438,7 +458,7 @@ function ocUploadHTML(j) {
     <div class="seg ocurel" role="radiogroup" aria-label="公开范围"><button class="segbtn${u.release !== "public" ? " on" : ""}" role="radio" aria-checked="${u.release !== "public"}" data-ocup="private"${going ? " disabled" : ""}>仅自己可见</button><button class="segbtn${u.release === "public" ? " on" : ""}" role="radio" aria-checked="${u.release === "public"}" data-ocup="public"${going ? " disabled" : ""}>公开</button></div>
     <div class="btnrow">${u.state === "done" ? `<button class="btn small" data-oc="uploadweb">在网页上查看</button>${ocQuestButton(j)}` : `<button class="btn small primary" data-oc="uploadgo"${going ? " disabled" : ""}>${going ? `<i class="spin"></i>` : ""}上传</button>`}<button class="btn small ghost" data-oc="uploadclose">关闭</button></div>
     ${u.state === "done" ? ocQuestLine(j) : ""}${ocActionHTML(u.action)}
-    ${u.state === "failed" ? `<p class="warnc">${esc("上传失败：" + (u.err || ""))}</p>` : u.state === "noperm" ? `<p class="warnc">${esc(OC_UP_NOPERM)}</p>` : OC_UP_STATE[u.state] ? `<p class="ochint">${esc(u.agreement ? OC_UP_AGREEMENT : OC_UP_STATE[u.state])}</p>` : ""}</div>`;
+    ${u.state === "failed" ? `<p class="warnc">${u.action === "save_scene" ? "" : "上传失败："}<span>${esc(u.err || "")}</span></p>` : u.state === "noperm" ? `<p class="warnc">${esc(OC_UP_NOPERM)}</p>` : OC_UP_STATE[u.state] ? `<p class="ochint">${esc(u.agreement ? OC_UP_AGREEMENT : OC_UP_STATE[u.state])}</p>` : ""}</div>`;
 }
 // Quest readiness comes from the existing page's status; progress belongs to the saved one-click result.
 const OC_QUEST_STATE = { checking: "正在检查 Quest 上传条件", pc: "正在更新 PC 版", switching: "正在切换到 Android 平台，第一次需要重新导入全部素材，可能需要十几分钟",
@@ -481,7 +501,9 @@ function ocUploadOpen(j) {
   if (OC.up && OC.up.id === j.id) { ocJobDraw(); return; }
   if (OC.up) clearTimeout(OC.up.poll);
   const saved = (j.result && j.result.upload) || {};
-  OC.up = { id: j.id, name: (j.avatar || j.name || "").slice(0, 64), release: "private", state: saved.state || "", err: saved.error || "", action: saved.action, op: saved.op, agreement: !!saved.agreement, poll: 0 };
+  // (the avatar's own name: the job knows it by its path in the scene, or by the scene as well)
+  const own = (typeof tmWho === "function" ? tmWho(j) : j.avatar || "").split("/").pop();
+  OC.up = { id: j.id, name: (own || j.name || "").slice(0, 64), release: "private", state: saved.state || "", err: saved.error || "", action: saved.action, op: saved.op, agreement: !!saved.agreement, poll: 0 };
   if (["building", "busy"].includes(OC.up.state)) ocUploadPoll(j);
   ocJobDraw();
 }
@@ -540,23 +562,24 @@ async function ocAskAI(j) {
   if (ta) { ta.value = q; ta.focus(); }
 }
 function ocJobDraw() {
+  if (OC.job && OC.bar !== ocMark(OC.job)) ocDraw(); // (the bar behind the window)
   const m = $("#modal"), j = OC.job; if (!j || m.dataset.kind !== "oneclick") return;
   if (j.result && j.result.uploaded) ocQuestCheck(j);
   const running = ["running", "need_player", "stopping"].includes(j.state);
   const head = { done: "创建完成", stopped: "已停止", failed: "创建未完成", paused: "已暂停", need_player: "需要你确认" }[j.state] || "正在创建";
-  const again = j.state === "paused" ? "继续" : "重试";
+  const again = j.state === "paused" ? "继续" : "重试", going = running || ocQuestBusy(j); // (a Quest upload goes on in a job that is done)
   const html = `<div class="mhead"><span>${esc(head)}</span><span class="muted small" data-i18n="off">${esc(j.name || "")}</span></div>
     <div class="mbody"><ol class="ocsteps">${(j.steps || []).map(ocStepHTML).join("")}</ol>
       ${j.state === "need_player" && j.need ? ocNeedHTML(j.need) : ""}
       ${j.error ? `<p class="warnc">${esc(j.error)}</p>` : ""}${j.known && typeof knownFixHTML === "function" ? knownFixHTML(j.known, ocActionHTML(j.known.action)) : ""}
       ${OC.fix && OC.fix.id === j.id ? `<p class="warnc">${esc(OC.fix.err)}</p>${ocActionHTML(OC.fix.action)}` : ""}
       ${j.state === "done" ? ocResultHTML(j) : ""}</div>
-    <div class="mfoot">${j.state === "failed" ? ocReportHTML(j) : ""}${running ? `<button class="btn" data-oc="stop">停止</button>` : ""}${!running && j.state !== "done" ? `<button class="btn" data-oc="retry">${again}</button>` : ""}<button class="btn" data-oc="close">${running ? "在后台继续" : "关闭"}</button></div>`;
+    <div class="mfoot">${j.state === "failed" ? ocReportHTML(j) : ""}${going || j.state === "paused" ? `<button class="btn" data-oc="stop">停止</button>` : ""}${!running && j.state !== "done" ? `<button class="btn" data-oc="retry">${again}</button>` : ""}<button class="btn" data-oc="close">${going ? "在后台继续" : "关闭"}</button></div>`;
   put(m, html);
 }
 // 匿名失败报告 (oneclick_report.go): a failed run sends its own when the player switched it on in the settings;
 // otherwise it is sent from here, once
-const OC_REPORT_NOTE = "一键创建失败时，把失败的步骤和错误信息发给作者，不含账号、文件路径和工程名。";
+const OC_REPORT_NOTE = "一键创建失败时，发送步骤和耗时、错误信息、素材的 Booth 编号、软件版本。报告发给作者，不含账号、文件路径和工程名。";
 function ocReportHTML(j) {
   const what = j.report ? `<span class="muted small ocreport" title="${esc(OC_REPORT_NOTE)}">已发送失败报告</span>`
     : `<button class="btn ghost ocreport" data-oc="report" title="${esc(OC_REPORT_NOTE)}"${OC.reporting ? " disabled" : ""}>${OC.reporting ? `<i class="spin"></i>` : ""}发送这次的失败报告</button>`;
@@ -615,7 +638,7 @@ document.addEventListener("click", async e => {
       if (!r.ok) { toast(r.err || "无法重试", 5000); return; }
       OC.job = r.job; ocJobDraw(); clearInterval(OC.poll); OC.poll = setInterval(ocPoll, 1500); return;
     }
-    case "close": clearInterval(OC.poll); $("#modal").classList.remove("ocwin"); return closeModal(true);
+    case "close": clearInterval(OC.poll); $("#modal").classList.remove("ocwin"); closeModal(true); return ocFollow(0);
     case "reply": {
       const n = j && j.need; if (!n) return;
       if (n.kind === "packages") return ocReply({ packages: [...document.querySelectorAll("[data-ocpkg]:checked")].map(x => x.value) });
@@ -653,7 +676,7 @@ document.addEventListener("click", async e => {
     case "upload": if (j) ocUploadOpen(j); return;
     case "uploadgo": if (j) ocUploadGo(j); return;
     case "uploadclose": if (OC.up) clearTimeout(OC.up.poll); OC.up = null; ocJobDraw(); return;
-    case "uploadweb": openWeb("https://vrchat.com/home/avatars"); return;
+    case "uploadweb": openURL("https://vrchat.com/home/avatars"); return; // (the default browser, where the player is signed in to VRChat)
     case "quest": if (typeof qvOpen === "function" && OC.job) qvOpen(OC.job.project); return; // (the Quest page: its checks, its setup, the steps to upload)
     case "questupload": if (j) ocQuestUpload(j); return;
     case "publish": if (j && typeof socialPublishOneClick === "function") { ocShareAsk(j, false); socialPublishOneClick(j); } return; // the post composer with the job's pictures and its 装配方案 (social.js)
@@ -672,5 +695,5 @@ document.addEventListener("change", e => {
 
 ocLoad();
 // The last result and recoverable failures stay reachable after the program or the page restarts.
-ocStatus().then(r => { if (r.ok) { OC.job = r.job || null; ocDraw(); } }).catch(() => {});
+ocStatus().then(r => { if (r.ok) { OC.job = r.job || null; ocDraw(); ocFollow(5000); } }).catch(() => {});
 if (OC.items.length) setTimeout(ocEstimate, 0);

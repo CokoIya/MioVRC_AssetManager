@@ -927,6 +927,11 @@ span.sxact { cursor: default; }
 .soqrdevice { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: color-mix(in srgb, var(--accent-fill) 14%, transparent); color: var(--accent); }
 .soqrdevice .soi svg { width: 30px; height: 30px; }
 .soqrdevice.ok { color: #00ba7c; background: color-mix(in srgb, #00ba7c 14%, transparent); }
+.soqrask label { color: var(--text-2); font-size: 13px; }
+.soqrask p.warnc { color: var(--warn); }
+.soqrnum { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .3em; text-indent: .3em; font-variant-numeric: tabular-nums; }
+.soqrask p.soqrnum { color: var(--text); font-size: 40px; }
+.soqrask input.soqrnum { width: 160px; padding: 6px 8px; text-align: center; text-indent: 0; }
 .soqrwho { display: inline-flex; align-items: center; gap: 8px; }
 .soqrbtns { display: flex; gap: 10px; margin-top: 6px; }
 .soqrbtns .btn { min-width: 108px; height: 40px; border-radius: 20px; }

@@ -34,7 +34,7 @@ function bdoDraw() {
       <div><div>用百度网盘 App 扫描二维码，确认授权。</div>
         <div class="small muted">或在浏览器打开授权页面，输入授权码：</div>
         <div class="bdocode" data-i18n="off">${esc(c.user_code)}</div>
-        <button class="btn small" data-url="${esc(c.verification_url)}">打开授权页面</button>
+        <button class="btn small" data-url="${esc(c.verification_url)}">打开授权页面</button><div class="small muted">授权经社区服务器转交给百度，服务器不保存。</div>
         <div class="small muted"><i class="spin"></i>等待授权…</div></div></div>`;
   const html = `<div class="mhead">开启高速下载</div><div class="mbody">${body}</div>
     <div class="mfoot"><span class="spacer"></span>${st === "expired" || st === "error" ? `<button class="btn" data-bdo="start">重新获取</button>` : ""}<button class="btn ${st === "done" ? "primary" : "ghost"}" data-bdo="close">${st === "done" ? "完成" : "关闭"}</button></div>`;

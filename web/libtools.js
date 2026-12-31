@@ -62,7 +62,7 @@ const LT_PST = { waiting: "等待中", running: "正在更新", choose: "需要�
 function ltProjRows(j) {
   return (j.projects || []).map(p => `<div class="updproj ${esc(p.status)}"><span class="pn" title="${esc(p.path)}">${esc(p.name)}</span>
     <span class="st ${esc(p.status)}">${esc(LT_PST[p.status] || p.status)}</span>
-    ${p.status === "done" ? `<span class="num">unitypackage<b>${esc(p.pkgs)}</b></span><span class="num">文件<b>${esc(p.files)}</b></span>` : p.msg && p.msg !== LT_PST[p.status] ? `<span class="msg" title="${esc(p.msg)}">${esc(p.msg)}</span>` : ""}
+    ${p.status === "done" ? `<span class="num">unitypackage<b>${esc(p.pkgs)}</b></span><span class="num">文件<b>${esc(p.files)}</b></span>${p.msg ? `<span class="msg" title="${esc(p.msg)}">${esc(p.msg)}</span>` : ""}` : p.msg && p.msg !== LT_PST[p.status] ? `<span class="msg" title="${esc(p.msg)}">${esc(p.msg)}</span>` : ""}
     ${p.status === "done" && p.kept ? `<span class="msg" title="${esc((p.keptPkgs || []).join("、"))}">已安装的插件（Packages）未覆盖</span>` : ""}</div>`).join("");
 }
 // one update: its progress, or how it ended. inDlg: drawn in the dialog (the choice of versions is made there)
@@ -455,7 +455,7 @@ async function ltAEPick(dir) {
   const ae = LT.ae; if (!ae || !dir) return;
   ae.dir = dir; ae.pv = null; ae.err = ""; ae.res = null;
   let r; try { r = await api(`/api/libtools/${LT_MGR[ae.src].api}/preview`, { dir }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
-  if (LT.ae !== ae) return;
+  if (LT.ae !== ae || !ltModal("ae")) return;
   if (r.ok) ae.pv = r.preview; else ae.err = r.err || "无法读取该文件夹";
   ltDrawAE();
 }
@@ -583,11 +583,11 @@ setInterval(() => {
 }, 1000);
 // the first-run screen: a library moved from another computer is taken in instead of starting a new one
 function ltSetupBtn() { return `<button class="btn ghost" data-lt="setupimport" title="导入在另一台电脑上导出的素材库">导入素材库…</button><span class="spacer"></span>`; }
-const LT_SECRET = "Booth、Gumroad、百度网盘的登录状态和 AI 服务的 API Key 已针对本机的 Windows 账户加密，无法迁移，不会导出；在另一台电脑上需重新登录并重新填写 API Key。AI 服务的地址与模型、代理、下载位置和工程体检记录属于本机设置，同样不会导出，导入时也不会改动本机的这些设置。";
+const LT_SECRET = "Booth、Gumroad、百度网盘、社区等登录状态和 AI 服务的 API Key 不会导出；在另一台电脑上需重新登录并重新填写 API Key。AI 服务的地址与模型、代理、下载位置、Unity 安装位置、外部 AI 接入、AI 操作授权、匿名报告的设置、工程体检记录和上次的一键创建属于本机，同样不会导出，导入时也不会改动本机的这些设置。";
 async function ltMoveState() { try { const r = await api("/api/libtools/transfer/state", {}); return r.ok ? r.transfer : null; } catch (e) { return null; } }
 function ltOpenExport() { LT.move = { step: "export", dir: "", run: null }; ltDrawMove(); }
 function ltOpenImport() { LT.move = { step: "pick", path: "", info: null, mode: "merge", busy: false }; ltDrawMove(); const el = $("#lt_imp_path"); if (el) el.focus(); }
-async function ltOpenPending() { LT.move = { step: "state", state: null }; ltDrawMove(); LT.move.state = await ltMoveState(); if (LT.move && LT.move.step === "state") ltDrawMove(); }
+async function ltOpenPending() { LT.move = { step: "state", state: null }; ltDrawMove(); LT.move.state = await ltMoveState(); if (LT.move && LT.move.step === "state" && ltModal("move")) ltDrawMove(); }
 function ltRunHTML(run) {
   const pct = run.total ? Math.floor(run.done / run.total * 100) : 0;
   return `<div class="impprog"><div class="t">${esc(run.msg || "正在准备…")}</div><div class="bar wide"><i style="width:${pct}%"></i></div></div>`;
@@ -606,7 +606,7 @@ function ltDrawMove() {
     const run = mv.run;
     body = `<p class="hint2">素材文件需另行复制。</p>
       <div class="ltnote"><div><b>包含</b>素材列表、备注、标签和分类调整，Booth 封面，已购记录和网盘分享记录，以及配方、愿望单等数据文件。</div>
-        <div><b>不包含</b>素材文件本身、Unity 工程、缩略图缓存和日志。</div><div>${LT_SECRET}</div></div>
+        <div><b>不包含</b>素材文件本身、Unity 工程、宣传视频的素材、缩略图缓存和日志。</div><div>${LT_SECRET}</div></div>
       ${run && run.running ? ltRunHTML(run) : run && run.path ? `<div class="impres ok"><div>导出完成</div><div class="small">${esc(run.path)}</div>
           <div class="ltsum inres"><span>素材<b>${esc(run.assets)}</b></span><span>数据文件<b>${esc(run.files)}</b></span><span>文件大小<b>${fmtSize(run.size)}</b></span></div>
           <div class="btnrow"><button class="btn small" data-gopen="${esc(run.path)}">打开所在文件夹</button></div></div>`
@@ -639,6 +639,7 @@ function ltDrawMove() {
     body = `<div class="impres ok"><div>${r.mode === "replace" ? "已用导出文件中的内容替换当前素材库" : "已将导出文件中的内容合并到当前素材库"}，正在重新扫描素材文件夹。</div>
         <div class="ltsum inres"><span>已导入素材<b>${esc(r.assets)}</b></span><span>等待映射的素材<b>${esc(r.waiting)}</b></span><span>备注与设置<b>${esc(r.notes)}</b></span><span>数据文件<b>${esc(r.dataFiles)}</b></span>${r.keptFiles ? `<span>本机已有、保持不变的数据文件<b>${esc(r.keptFiles)}</b></span>` : ""}</div></div>
       ${(r.pending || []).length ? `<div class="ltnote"><div><b>以下文件夹尚未映射</b></div><div>其中的素材将在指定本机位置后加入素材库。</div>${r.pending.map(p => `<div class="small">${esc(p)}</div>`).join("")}</div>` : ""}
+      ${(r.cats || []).length ? `<div class="ltnote"><div><b>以下自定义分类未能加入</b></div><div>自定义分类最多 20 个，素材上的分类保持不变。删除不用的分类后，可在「设置」中重新添加。</div>${r.cats.map(c => `<div class="small" data-i18n="off">${esc(c)}</div>`).join("")}</div>` : ""}
       <div class="ltnote"><div>导入前的素材库已备份至：</div><div class="small">${esc(r.backup)}</div><div>如需恢复到导入前的状态，可点击「撤销本次导入」。</div><div>${LT_SECRET}</div></div>`;
     foot = `<button class="btn ghost" data-lt="impundo">撤销本次导入</button><span class="spacer"></span>${(r.pending || []).length ? `<button class="btn" data-lt="moveopen">指定待映射的文件夹</button>` : ""}<button class="btn primary" data-m="close">完成</button>`;
   } else if (mv.step === "state") {
@@ -683,7 +684,7 @@ async function ltImportNext() {
   mv.busy = true; mv.err = ""; ltDrawMove();
   let r;
   try { r = await api("/api/libtools/import/inspect", { path: mv.path }); } catch (e) { r = { ok: false, err: e.message }; }
-  if (LT.move !== mv) return;
+  if (LT.move !== mv || !ltModal("move")) return;
   mv.busy = false;
   if (!r.ok) { mv.err = r.err || "无法读取导出文件"; ltDrawMove(); return; }
   mv.info = r.info; mv.step = "map"; mv.err = "";
@@ -700,14 +701,16 @@ async function ltImportGo() {
   mv.busy = true; mv.err = ""; ltDrawMove();
   let r;
   try { r = await api("/api/libtools/import/apply", { path: mv.path, roots, projects, mode: mv.mode }); } catch (e) { r = { ok: false, err: e.message }; }
-  if (LT.move !== mv) return;
+  const here = LT.move === mv && ltModal("move"); // (else closed meanwhile: told in a toast, the window is not opened again)
   mv.busy = false;
-  if (!r.ok) { mv.err = r.err || "导入失败"; ltDrawMove(); return; }
+  if (!r.ok) { mv.err = r.err || "导入失败"; if (here) ltDrawMove(); else toast(mv.err, 5000); return; }
   if (mv.fromSetup) S.setup = null; // there is a library now
   mv.step = "done"; mv.result = r.result;
-  ltDrawMove(); await load();
+  if (here) ltDrawMove();
+  await load();
+  if (!here) toast("素材库导入完成，点此查看结果", 9000, () => { LT.move = mv; ltDrawMove(); });
   // the language picked on the first-run screen is this computer's: an import does not bring one
-  if (window.I18N && I18N.fresh && (S.data.settings.lang || "") !== I18N.lang) { try { await api("/api/settings", { settings: Object.assign({}, S.data.settings, { lang: I18N.lang }), noRescan: true }); } catch (e) {} }
+  if (window.I18N && I18N.fresh && (S.data.settings.lang || "") !== I18N.lang) { try { await api("/api/settings", { settings: { lang: I18N.lang }, was: { lang: S.data.settings.lang || "" }, noRescan: true }); } catch (e) {} }
   poll(true);
 }
 
@@ -732,7 +735,7 @@ document.addEventListener("click", async e => {
   const act = b.dataset.lt, a = S.openKey && findAsset(S.openKey);
   switch (act) {
     // updates
-    case "upddl": if (a) { b.disabled = true; await ltStartUpdate(a.key, [], false); } return;
+    case "upddl": if (a) { b.disabled = true; if (!await ltStartUpdate(a.key, [], false)) b.disabled = false; } return;
     case "upddlg": if (a) ltOpenUpdDlg(a.key); return;
     case "updseen": if (a) { await api("/api/libtools/update/seen", { key: a.key }); toast("已标为最新"); await ltRefresh(); await load(); } return;
     case "updstart": {
@@ -740,7 +743,7 @@ document.addEventListener("click", async e => {
       b.disabled = true;
       const j = await ltStartUpdate(d.key, [...d.picked], d.recycle);
       if (!j) { b.disabled = false; return; }
-      d.job = j.id; ltDrawUpdRun(); return;
+      d.job = j.id; if (ltModal("upd")) ltDrawUpdRun(); return; // (closed meanwhile: it goes on in the background)
     }
     case "updshow": { LT.dlg = Object.assign(LT.dlg || {}, { job: b.dataset.job }); ltDrawUpdRun(); return; }
     case "updcancel": await api("/api/libtools/update/cancel", { id: b.dataset.job }); toast("正在取消"); return ltRefresh();
@@ -802,16 +805,19 @@ document.addEventListener("click", async e => {
       let r;
       try { r = await api("/api/libtools/tidy/recycle", { what: c.what, paths: c.picks, seq: c.seq }); } catch (e2) { r = { ok: false, err: e2.message }; }
       t.busy = false; t.confirm = null;
-      if (!r.ok) { toast(r.err || "无法移至回收站", 5000); ltDrawTidy(); return ltTidyLoad(); }
+      if (!r.ok) { toast(r.err || "无法移至回收站", 5000); if (ltModal("tidy")) ltDrawTidy(); return ltTidyLoad(); }
       t.sel[c.what].clear();
       t.note = { removed: r.result.removed, freed: r.result.freed, failed: r.result.failed || [] };
-      t.st = null; ltDrawTidy(); await ltTidyLoad(); ltDrawTidy(); poll(true); return;
+      if (!ltModal("tidy")) toast(t.note.failed.length ? `已将 ${t.note.removed} 个文件移至回收站，${t.note.failed.length} 个未能移动` : `已将 ${t.note.removed} 个文件移至回收站`, 5000);
+      t.st = null; if (ltModal("tidy")) ltDrawTidy();
+      await ltTidyLoad(); if (ltModal("tidy")) ltDrawTidy();
+      poll(true); return;
     }
     case "compat": {
       const base = b.dataset.base, cat = b.dataset.cat;
       closeModal();
       if (S.view !== "lib") setView("lib");
-      if (S.web.open.lib) closeWeb();
+      if (S.web.open.lib) { S.web.back = null; closeWeb(); } // (the list was asked for: not back to where the page came from)
       S.q = ""; $("#q").value = ""; S.style = ""; S.usage = S.share = S.root = S.link = "all"; S.purchase = "all";
       S.cat = cat || "全部"; S.bases.clear(); S.recent = "";
       if (base) S.bases.add(base); else S.recent = "nobase";
@@ -830,7 +836,10 @@ document.addEventListener("click", async e => {
         const r = await api(`/api/libtools/${LT_MGR[ae.src].api}/apply`, { dir: ae.pv.dir, addRoot: !!(root && root.checked) });
         if (r.ok) ae.res = r.result; else ae.err = r.err || "导入失败";
       } catch (e) { ae.err = "程序无响应"; } finally { ae.busy = false; }
-      ltDrawAE(); if (ae.res) load();
+      if (LT.ae === ae && ltModal("ae")) ltDrawAE();
+      else if (ae.res) toast("素材信息导入完成，点此查看结果", 9000, () => { LT.ae = ae; ltDrawAE(); });
+      else toast(ae.err, 5000);
+      if (ae.res) load();
       return;
     }
     case "exportopen": closeModal(); return ltOpenExport();
@@ -844,8 +853,8 @@ document.addEventListener("click", async e => {
       const mv = LT.move; ltKeepMap();
       if (!mv.dir) { toast("请先选择保存导出文件的文件夹"); return; }
       const r = await api("/api/libtools/export", { dir: mv.dir });
-      if (!r.ok) { mv.run = { err: r.err || "无法开始导出" }; return ltDrawMove(); }
-      mv.run = { running: true, msg: "正在准备…" }; ltDrawMove(); return ltExportWatch();
+      if (!r.ok) { mv.run = { err: r.err || "无法开始导出" }; if (ltModal("move")) ltDrawMove(); else toast(mv.run.err, 5000); return; }
+      mv.run = { running: true, msg: "正在准备…" }; if (ltModal("move")) ltDrawMove(); return ltExportWatch();
     }
     case "imppick": {
       const r = await api("/api/libtools/pickfile", {});
@@ -884,7 +893,7 @@ document.addEventListener("click", async e => {
         r = await api("/api/libtools/import/droproot", { root: p.root });
       }
       if (!r.ok) { toast(r.err || "操作失败", 4500); return; }
-      mv.state = await ltMoveState(); ltDrawMove(); await load(); poll(true); return;
+      mv.state = await ltMoveState(); if (ltModal("move")) ltDrawMove(); await load(); poll(true); return;
     }
   }
 });

@@ -280,7 +280,7 @@ function frStat() {
   if (FR.err) { el.innerHTML = `<span class="err">${esc(FR.err)}</span>`; return; }
   const s = FR.stat; if (!s) { el.textContent = ""; return; }
   el.innerHTML = `${esc(fmtNum(s.triangles || 0))} 个三角面 · ${esc(s.meshes || 0)} 个网格 · ${esc(s.textures || 0)} 张贴图` +
-    ((s.skipped || []).length ? ` · <span class="warnline" title="${esc(s.skipped.join("\n"))}">${esc(s.skipped.length)} 个网格未能导出</span>` : "");
+    ((s.skipped || []).length ? `<span> · </span><span class="warnline" title="${esc(s.skipped.join("\n"))}">${esc(s.skipped.length)} 个网格未能导出</span>` : "");
 }
 function fmtNum(n) { return Number(n).toLocaleString("en-US"); }
 

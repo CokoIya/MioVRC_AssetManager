@@ -478,11 +478,16 @@
   struct("AssetWorks", "works []WorkEntry");
   struct("ErrorAnswer", "error string; message string?");
   struct("ServiceInfo", "version int; synced string?; oauth []string?; github_client_id string?; push_key string?");
-  struct("QRReq", "kind string; device string");
+  struct("QRReq", "kind string; device string; number bool?");
   struct("QRSession", "id string; url string; poll string?; expires string");
   struct("QRState", "state string; kind string; device string?; person *Person?; account *NewAccount?; poll string?");
-  struct("QRScanReq", "device string");
+  struct("QRScanReq", "device string; number bool?");
   struct("QRApproveReq", "ok bool");
+  struct("QRApproval", "number string");
+  struct("EmailChangeCodeReq", "email string; old string?");
+  struct("EmailChangeSent", "old_code bool");
+  struct("EmailChangeReq", "email string; code string; old_code string?");
+  struct("QRNumberReq", "number string");
   struct("PushKeys", "p256dh string; auth string");
   struct("PushReq", "endpoint string; keys PushKeys; lang string; kinds []string");
   struct("PushDeleteReq", "endpoint string");
@@ -492,7 +497,7 @@
   struct("Translation", "text string; source string; provider string; cached bool");
   struct("OAuthStartReq", "provider string; client string; link bool?");
   struct("OAuthStart", "id string; key string; url string; expires string");
-  struct("OAuthFinishReq", "id string; key string; nickname string?; handle string?");
+  struct("OAuthFinishReq", "id string; key string; ticket string?; nickname string?; handle string?");
   struct("OAuthResult", "=NewAccount; state string");
   struct("VerifyReq", "email string; code string; nickname string; handle string?");
   struct("Account", "=*CardFields; logins []string?; moderator bool?; id string; handle string; allow_requests string; nickname string; email string?; github string?; " +
@@ -507,7 +512,7 @@
   struct("Comment", "id string; work string?; post string?; author Person; by_author bool?; text string; reply_to string?; created string");
   struct("Comments", "comments []Comment; next string?");
   struct("Notice", "seq int; kind string; work string?; post string?; from []Person; count int; bases []string?; comment string?; at string");
-  struct("Notices", "notices []Notice");
+  struct("Notices", "notices []Notice; posts []Post");
   struct("ReportReq", "reason string?; sensitive bool?");
   struct("ProfileCounts", "works int; recipes int; followers int; following int; posts int; likes int");
   struct("Profile", "=Person; =CardFields; source string; read_only bool?; github_card *Card?; works []WorkEntry; " +
@@ -599,7 +604,7 @@
   class GoError extends Error {}
   // socialapi.Error: a rule's refusal (its code's text when it gives none)
   class RuleError extends GoError {
-    constructor(code, msg) { super(msg || MESSAGES[code] || code); this.code = code; }
+    constructor(code, msg) { super(msg || MESSAGES[code] || SERVICE_MESSAGES[code] || code); this.code = code; }
   }
   // social.serviceError: what the service refused or could not answer
   class ServiceError extends GoError {
@@ -624,6 +629,9 @@
     bad_shop: "Booth 店铺地址不正确", booth_code_missing: "店铺页面中没有找到验证码", booth_code_expired: "验证码已过期，请重新获取",
     booth_failed: "无法读取 Booth 店铺页面，请稍后重试", not_member: "请先加入小组", poll_voted: "你已经投过票了", poll_closed: "投票已结束",
     ask_picture: "求同款需要附上至少一张图片", same_email: "这已经是当前使用的邮箱", email_taken: "该邮箱已被其他账号使用",
+    follow_limit: "关注数量已达上限（2,000 个），请取消部分关注后重试", mail_limit: "今天可发送的验证码邮件已用完，请明天再试",
+    qr_expired: "二维码已过期，请刷新", qr_used: "二维码已被使用，请刷新", qr_number: "数字不正确，请重新输入", update_needed: "请打开「设置」里的「更新日志」更新 MioVRCA 后重试。登录时也可使用原账号绑定的邮箱。",
+    wrong_email: "当前邮箱不正确",
   };
   const has2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const serviceMessage = code => has2(SERVICE_MESSAGES, code) ? SERVICE_MESSAGES[code] : "";
@@ -634,7 +642,7 @@
   const MAX = { nickname: 24, bio: 300, bioLines: 8, title: 60, desc: 1000, descLines: 30, baseName: 24, bases: 5, langs: 5,
     links: 8, linkLabel: 24, url: 300, assets: 30, showcase: 60, assetName: 80, shopName: 40, recipe: 16 << 10, following: 2000,
     avatarB64: 64 << 10, coverB64: 128 << 10, comment: 500, commentLines: 10, report: 200, profileBio: 160, post: 1000,
-    postLines: 30, postPictures: 4, postTag: 30, postAssets: 10, message: 1000, pictureBytes: 8 << 20, pollOptions: 4, pollOption: 25 };
+    postLines: 30, postPictures: 4, workPictures: 9, postTag: 30, postAssets: 10, message: 1000, pictureBytes: 8 << 20, pollOptions: 4, pollOption: 25 };
   const RE_LOGIN = /^[a-z0-9](?:[a-z0-9]|-[a-z0-9]){0,38}$/;
 
   function normLogin(s) {
@@ -969,7 +977,11 @@
     try {
       if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
       delete memory[k];
-    } catch (e) { memory[k] = v; }
+    } catch (e) {
+      // (full: the answers web.js keeps for the next start make room, as what is written here cannot be read again)
+      if (v !== null && typeof window.webStore === "function" && window.webStore(k, v, true)) delete memory[k];
+      else memory[k] = v;
+    }
   }
 
   // ---------- social/account.go: the account (Go: community-account.json) ----------
@@ -1091,6 +1103,9 @@
     const why = e && e.name === "AbortError" ? "连接超时，可能需要代理" : "连接失败，可能需要代理";
     return new ServiceError("", "无法连接社区服务（" + why + "）", 0, true);
   }
+  // serviceGone: whether a refusal says that the service itself cannot answer. One with a code of its own (a translation,
+  // a mail or a Booth page that failed) is about that request only.
+  function serviceGone(status, code) { return status >= 500 && (!code || code === "unavailable"); }
   // one exchange: the status and body, with Go's checks of both (a 401 drops the account it was sent with)
   async function exchange(method, url, headers, body, timeout, token, secrets) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
@@ -1105,12 +1120,13 @@
     // (a redirect is not followed, as in Go; the browser hides its status, said here as 302)
     const status = resp.type === "opaqueredirect" ? 302 : resp.status;
     if (bytes.length > 4 << 20) throw new GoError("社区服务返回的内容过大");
+    if (status === 204) return null; // (no answer to read)
     if (status < 200 || status >= 300) {
       let a = zero("ErrorAnswer");
       try { a = decode("ErrorAnswer", JSON.parse(utf8Out.decode(bytes)), { bad: false }); } catch (e) { /* (not JSON) */ }
       let msg = firstOf(a.message, serviceMessage(a.error), ruleMessage(a.error), "社区服务请求失败（HTTP " + status + "）");
       for (const secret of secrets) if (secret) msg = msg.split(secret).join("***");
-      throw new ServiceError(a.error, msg, status, status >= 500);
+      throw new ServiceError(a.error, msg, status, serviceGone(status, a.error));
     }
     return bytes;
   }
@@ -1129,18 +1145,19 @@
     if (token) headers.Authorization = "Bearer " + token;
     // (the timeline too: what this device has seen of a featured or promoted post decides whether it heads 为你推荐)
     if (path === "views" || path.startsWith("timeline?")) headers["X-MioVRCA-Device"] = viewDevice();
-    const timeout = path === "auth/code" || path === "me/email/code" || path === "me/booth/check" ? 25000 : 10000;
+    // (a translation waits for the translators, one after the other: as long as Go gives it)
+    const timeout = path === "translate" || path === "translate/ai" ? 60000 : path === "auth/code" || path === "me/email/code" || path === "me/booth/check" ? 25000 : 10000;
     const bytes = await exchange(method, BASE + "/api/v1/" + path, headers, input === undefined ? undefined : JSON.stringify(input),
       timeout, token, [token, linkSecret || ""]);
-    return outType ? decodeAnswer(outType, bytes) : undefined;
+    return outType && bytes ? decodeAnswer(outType, bytes) : undefined;
   }
-  // raw: any request to the service (a picture's bytes, a file it names)
+  // raw: any request to the service (a picture's bytes, which may take socialapi.PictureUploadTime on a slow line, or a file it names)
   async function raw(method, fullURL, token, contentType, body) {
     if (BASE === "") throw unavailableError();
     const headers = { Accept: "application/json, text/plain" };
     if (contentType) headers["Content-Type"] = contentType;
     if (token) headers.Authorization = "Bearer " + token;
-    return exchange(method, fullURL, headers, body, fullURL.endsWith("/api/v1/auth/code") ? 20000 : 10000, token, [token]);
+    return exchange(method, fullURL, headers, body, fullURL.endsWith("/api/v1/auth/code") ? 20000 : fullURL.startsWith(BASE + "/api/v1/pictures?") ? 90000 : 10000, token, [token]);
   }
   async function send(method, path, token, input, outType) {
     const b = await raw(method, BASE + "/api/v1/" + path, token, input === undefined ? "" : "application/json",
@@ -1176,9 +1193,9 @@
     profileByGitHub: (t, login) => send("GET", "accounts/by-github/" + pathEscape(login), t, undefined, "Profile"),
     publishWork: (t, r) => send("POST", "works", t, marshal("PublishWorkReq", r), "PublishedWork"),
     patchWork: (t, id, body) => send("PATCH", "works/" + pathEscape(id), t, body, "PublishedWork"),
-    getWork: id => send("GET", "works/" + pathEscape(id), "", undefined, "PublishedWork"),
+    getWork: id => send("GET", "works/" + pathEscape(id), accountCopy().token, undefined, "PublishedWork"), // (works and recipes: the service leaves out what a block hides from the account)
     deleteWork: (t, id) => send("DELETE", "works/" + pathEscape(id), t),
-    listWorks: q => send("GET", "works?" + valuesEncode(q), "", undefined, "WorkPage"),
+    listWorks: q => send("GET", "works?" + valuesEncode(q), accountCopy().token, undefined, "WorkPage"),
     createPost: (t, r) => call("POST", "posts", t, marshal("PostReq", r), "Post"),
     listPosts: (t, q) => call("GET", "posts?" + valuesEncode(q), t, undefined, "Feed"),
     getPost: (t, id) => call("GET", "posts/" + pathEscape(id), t, undefined, "Post"),
@@ -1187,8 +1204,8 @@
     postComments: (id, after) => call("GET", "posts/" + pathEscape(id) + "/comments?after=" + queryEscape(after), "", undefined, "Comments"),
     postPostComment: (t, id, r) => call("POST", "posts/" + pathEscape(id) + "/comments", t, marshal("CommentReq", r), "Comment"),
     publishRecipe: (t, r) => send("POST", "recipes", t, marshal("RecipeReq", r), "RecipeEntry"),
-    listRecipes: q => send("GET", "recipes?" + valuesEncode(q), "", undefined, "RecipePage"),
-    getRecipe: id => send("GET", "recipes/" + pathEscape(id), "", undefined, "RecipeEntry"),
+    listRecipes: q => send("GET", "recipes?" + valuesEncode(q), accountCopy().token, undefined, "RecipePage"),
+    getRecipe: id => send("GET", "recipes/" + pathEscape(id), accountCopy().token, undefined, "RecipeEntry"),
     reportTarget: (t, kind, id, r) => send("POST", kind + "/" + pathEscape(id) + "/report", t, marshal("ReportReq", r)),
     follow: (t, target) => send("PUT", "follows/" + pathEscape(target), t),
     unfollow: (t, target) => send("DELETE", "follows/" + pathEscape(target), t),
@@ -1254,13 +1271,13 @@
     if (a.token === "") return zero("Unread");
     return call("GET", "me/unread", a.token, undefined, "Unread");
   }
-  // cachedProfile: one public profile, kept for a minute (its refusal too)
+  // cachedProfile: one public profile as the account sees it, kept for a minute (its refusal too)
   async function cachedProfile(id, token, refresh) {
-    const p = cache.profiles.get(id);
+    const key = token + "\n" + id, p = cache.profiles.get(key);
     if (p && !refresh && Date.now() - p.at < SERVICE_KEEP) { if (p.err) throw p.err; return p.profile; }
     let profile = zero("Profile"), err = null;
     try { profile = await svc.profile(token, id); } catch (e) { err = goErr(e); }
-    cache.profiles.set(id, { profile, at: Date.now(), err });
+    cache.profiles.set(key, { profile, at: Date.now(), err });
     if (err) throw err;
     return profile;
   }
@@ -1937,16 +1954,16 @@
       const r = Object.assign(postRow(p, a.acc.id, null), { quote: null, workCard: null, assetItems: null });
       if (p.quote && depth < 2) r.quote = await row(p.quote, depth + 1);
       if (workIDOK(p.work)) {
-        if (!works.has(p.work)) {
+        if (!works.has(p.work)) works.set(p.work, (async () => { // (the promise is kept: rows made side by side ask for a work once)
           let w = null;
           try {
             const pw = await svc.getWork(p.work);
             w = Object.assign({}, pw, { pic: servicePic(pw.cover), owned: 0, total: 0, items: workItems(pw.assets, owned, cards) });
             for (const it of w.items) { if (it.boothId === "") continue; w.total++; if (it.owned) w.owned++; }
           } catch (e) { goErr(e); }
-          works.set(p.work, w);
-        }
-        r.workCard = works.get(p.work);
+          return w;
+        })());
+        r.workCard = await works.get(p.work);
       }
       if ((p.assets || []).length > 0) r.assetItems = askItems(p.assets, owned, cards);
       return r;
@@ -2054,7 +2071,7 @@
     w.cover = ""; w.replace = "";
     return w;
   }
-  // pictureBodies: the pictures sent as base64
+  // pictureBodies: a work's pictures in their order: one the service has as its ID, a new one (sent as base64) as its bytes
   function pictureBodies(b) {
     let list = [];
     if (has(b, "pictures")) {
@@ -2062,16 +2079,16 @@
       if (!r.ok) throw new GoError("图片内容有误");
       list = r.v || [];
     }
-    if (list.length > MAX.postPictures) throw fail("too_long");
+    if (list.length > MAX.workPictures) throw fail("too_long");
     return list.map(s => {
+      if (pictureIDOK(s)) return s;
       const data = b64Decode(s);
       if (!data || data.length === 0 || data.length > MAX.pictureBytes) throw fail("bad_picture");
       return data;
     });
   }
-  async function uploadPictures(token, pics) {
-    const ids = [];
-    for (const data of pics) ids.push((await uploadPicture(token, "post", data)).id);
+  async function uploadPictures(token, pics, ids) {
+    for (const p of pics) ids.push(typeof p === "string" ? p : (await uploadPicture(token, "post", p)).id);
     return ids;
   }
   function publishedAnswer(a, pw) {
@@ -2243,10 +2260,7 @@
     if (d.importedId === a.acc.id) return;
     const logins = [], seen = new Set();
     for (const f of d.following) if (f.login !== "" && !seen.has(f.login)) { seen.add(f.login); logins.push(f.login); }
-    if (logins.length > 0) {
-      try { await svc.importFollowing(a.token, logins); }
-      catch (e) { goErr(e); if (!(e instanceof ServiceError) || e.unavailable || e.status === 0) throw e; }
-    }
+    if (logins.length > 0) await svc.importFollowing(a.token, logins);
     withLocal(dd => { if (dd.importedId === a.acc.id) return false; dd.importedId = a.acc.id; return true; });
   }
 
@@ -2263,6 +2277,10 @@
   }
   // fail (api.go's Register, discovery.go, notify.go): the refusal's text alone
   function refused(err) { return { ok: false, err: err.message }; }
+  // social/api.go: failSent
+  function refusedSent(err, ids) {
+    return !ids.length || err instanceof ServiceError && err.code === "bad_picture" ? refused(err) : { ok: false, err: err.message, uploaded: ids };
+  }
   const badRequest = () => answer(null, fail("bad_request"));
   // run f; its Go error, or null
   async function attempt(f) { try { await f(); return null; } catch (e) { return goErr(e); } }
@@ -2393,17 +2411,19 @@
   });
   route("work/publish", async b => {
     let a, pw;
+    const ids = [];
     try {
       a = needAccount();
       const wr = workReqOf(b), pics = pictureBodies(b);
       if (pics.length === 0) throw new GoError("请先选择作品图片");
-      const ids = await uploadPictures(a.token, pics);
+      await uploadPictures(a.token, pics, ids);
       pw = await svc.publishWork(a.token, Object.assign({}, wr, { pictures: ids, auto_flag: flag(b, "auto_flag") }));
-    } catch (e) { return refused(goErr(e)); }
+    } catch (e) { return refusedSent(goErr(e), ids); }
     return publishedAnswer(a, pw);
   });
   route("work/update", async b => {
     let a, pw;
+    const ids = [];
     try {
       a = needAccount();
       const id = str(b, "id");
@@ -2412,11 +2432,11 @@
       const body = { title: wr.title, desc: wr.desc, video: wr.video, base: wr.base, assets: marshal("[]WorkAsset", wr.assets),
         links: marshal("[]Link", wr.links), recipe: wr.recipe, based_on: wr.based_on, rights_ok: wr.rights_ok };
       if (pics.length > 0) {
-        body.pictures = await uploadPictures(a.token, pics);
-        if (flag(b, "auto_flag")) body.auto_flag = true;
+        body.pictures = await uploadPictures(a.token, pics, ids);
+        if (flag(b, "auto_flag") && pics.some(p => typeof p !== "string" || !(old.pictures || []).includes(p))) body.auto_flag = true;
       } else if (old.source === "service") body.pictures = old.pictures;
       pw = await svc.patchWork(a.token, id, body);
-    } catch (e) { return refused(goErr(e)); }
+    } catch (e) { return refusedSent(goErr(e), ids); }
     return publishedAnswer(a, pw);
   });
   route("work/delete", async b => {
@@ -2576,10 +2596,10 @@
   function keepQR(id, poll, expected) {
     const now = Date.now();
     for (const [k, q] of qrs) if (now >= q.expires) qrs.delete(k);
-    // (creation, scan and approval together last at most five minutes)
-    qrs.set(id, { poll, expected, expires: now + 5 * 60000 });
+    // (creation, scan and approval last at most two minutes each)
+    qrs.set(id, { poll, expected, expires: now + 7 * 60000 });
   }
-  for (const action of ["new", "poll", "scan", "approve"]) {
+  for (const action of ["new", "poll", "scan", "approve", "number"]) {
     route("qr/" + action, b => withAccountLock(async () => {
       let out = null;
       const err = await attempt(async () => { out = await localQR(action, b); });
@@ -2591,22 +2611,26 @@
     const id = typeof b.id === "string" ? b.id : "", kind = typeof b.kind === "string" ? b.kind : "";
     if (action !== "new" && !qrIDOK(id)) throw fail("bad_request");
     if (action === "new") {
-      const q = await call("POST", "qr", kind === "handoff" ? a.token : "", marshal("QRReq", { kind, device: QR_DEVICE }), "QRSession");
+      const q = await call("POST", "qr", kind === "handoff" ? a.token : "", marshal("QRReq", { kind, device: QR_DEVICE, number: kind === "login" }), "QRSession");
       keepQR(q.id, q.poll || "", a.token);
       return { id: q.id, url: q.url, expires: q.expires };
     }
     if (action === "approve") {
       if (typeof b.ok !== "boolean") throw fail("bad_request");
-      await call("POST", "qr/" + id + "/approve", a.token, marshal("QRApproveReq", { ok: b.ok }));
-      return {};
+      const approval = await call("POST", "qr/" + id + "/approve", a.token, marshal("QRApproveReq", { ok: b.ok }), "QRApproval");
+      return approval && approval.number ? { number: approval.number } : {}; // (a login's: typed on the device that shows the code)
     }
     let q;
     if (action === "scan") {
-      q = await call("POST", "qr/" + id + "/scan", a.token, marshal("QRScanReq", { device: QR_DEVICE }), "QRState");
+      q = await call("POST", "qr/" + id + "/scan", a.token, marshal("QRScanReq", { device: QR_DEVICE, number: true }), "QRState");
       if (q.poll) keepQR(id, q.poll, a.token);
     } else {
       const kept = qrs.get(id) || { poll: "", expected: "" };
-      q = await call("GET", "qr/" + id, kept.poll ? "" : a.token, undefined, "QRState", "", kept.poll ? { "X-MioVRCA-QR": kept.poll } : null);
+      const secret = kept.poll ? { "X-MioVRCA-QR": kept.poll } : null;
+      if (action === "number") {
+        if (typeof b.number !== "string") throw fail("bad_request");
+        q = await call("POST", "qr/" + id + "/number", "", marshal("QRNumberReq", { number: b.number }), "QRState", "", secret);
+      } else q = await call("GET", "qr/" + id, kept.poll ? "" : a.token, undefined, "QRState", "", secret);
       if (q.account) {
         if (!kept.poll) throw new GoError("社区服务返回的内容有误");
         const saved = await saveSignIn(kept.expected, q.account);
@@ -2622,7 +2646,8 @@
 
   // ---------- social/oauth.go: Google and Discord ----------
   // The program opens the browser and keeps the session's key in memory while it waits. The page goes to the provider
-  // itself, so the key waits in this tab's sessionStorage until it comes back at #/oauth/<id> (web-start.js).
+  // itself, so the key waits in this tab's sessionStorage until it comes back at #/oauth/<id>/<ticket> (web-start.js
+  // puts the ticket beside the key: the service wants both, so nobody is signed in by a link somebody else started).
   function oauthKept(id) { try { return JSON.parse(sessionStorage.getItem("miovrca.oauth." + id) || "null"); } catch (e) { return null; } }
   function oauthKeep(id, v) {
     try { if (v) sessionStorage.setItem("miovrca.oauth." + id, JSON.stringify(v)); else sessionStorage.removeItem("miovrca.oauth." + id); } catch (e) { /* (a private window: the sign-in cannot come back) */ }
@@ -2660,7 +2685,7 @@
     const kept = oauthKept(id);
     if (!kept || Date.now() >= kept.expires) { oauthKeep(id, null); throw fail("oauth_expired"); }
     if (a.token !== kept.expected) { oauthKeep(id, null); throw fail("unauthorized"); }
-    const req = { id, key: kept.key, nickname: "", handle: "" };
+    const req = { id, key: kept.key, ticket: kept.ticket || "", nickname: "", handle: "" };
     if (action === "finish") {
       if (typeof b.nickname !== "string") throw fail("bad_request");
       req.nickname = b.nickname;
@@ -2698,12 +2723,14 @@
   // free: the service's own translation. ai: in the program its AI service; here the player's own provider, model
   // and key (social.js keeps them in this browser as "so-translate"), through the service. When AI is not set up or
   // fails, the free translation answers, saying fallback.
-  const AI_MODELS = { openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-5-5", gemini: "gemini-2.0-flash",
-    openrouter: "openai/gpt-4o-mini", siliconflow: "Qwen/Qwen2.5-7B-Instruct", dashscope: "qwen-plus", moonshot: "moonshot-v1-8k" };
+  const AI_MODELS = { openai: "gpt-6-luna", deepseek: "deepseek-flash", anthropic: "claude-haiku-5-5", gemini: "gemini-3.6-flash",
+    openrouter: "openai/gpt-6-luna", siliconflow: "Qwen/Qwen2.5-7B-Instruct", dashscope: "qwen-plus", moonshot: "kimi-k3.2-flash" };
+  const AI_RETIRED = ["deepseek-chat", "gemini-2.0-flash", "moonshot-v1-8k", "gpt-4o-mini", "openai/gpt-4o-mini"]; // (as in social.js)
   function aiTranslateSettings() {
     try {
       const v = JSON.parse(storeGet("so-translate") || "{}");
-      return AI_MODELS[v.provider] && typeof v.key === "string" && v.key ? { provider: v.provider, model: typeof v.model === "string" && v.model ? v.model : AI_MODELS[v.provider], key: v.key } : null;
+      const model = typeof v.model === "string" && v.model && !AI_RETIRED.includes(v.model) ? v.model : AI_MODELS[v.provider];
+      return model && typeof v.key === "string" && v.key ? { provider: v.provider, model, key: v.key } : null;
     } catch (e) { return null; }
   }
   route("post/translate", async b => {
@@ -2729,7 +2756,9 @@
       out = { text: t.text, source: t.source, provider: t.provider, cached: t.cached };
       if (mode === "ai") out.fallback = true;
     });
-    return answer(out, err);
+    const r = answer(out, err);
+    if (err instanceof ServiceError && err.status) r.unavailable = false; // (an answer came: only the translation failed)
+    return r;
   });
 
   // ---------- social/mod.go: the community's moderators ----------
@@ -3211,7 +3240,7 @@
     let on = true;
     if (has(b, "on")) { const r = unmarshal(b, "on", "bool", true); if (!r.ok) return badRequest(); on = r.v; }
     if (!accountIDOK(id)) return badRequest();
-    return answer(null, await attempt(async () => { const a = needAccount(); await call(on ? "PUT" : "DELETE", "blocks/" + id, a.token); }));
+    return answer(null, await attempt(async () => { const a = needAccount(); await call(on ? "PUT" : "DELETE", "blocks/" + id, a.token); cache.profiles.clear(); }));
   });
 
   // ---------- social/pages.go ----------
@@ -3379,6 +3408,24 @@
     });
     return answer({ src: "data:image/jpeg;base64," + b64Encode(data) }, err);
   });
+  // noticePosts: the posts the notices name, by ID. The service sends them along; one that does not yet is asked for
+  // each of them, at most three at a time, for it refuses an address that asks for too much at once.
+  async function noticePosts(token, notices) {
+    const posts = new Map();
+    if (notices.posts) {
+      for (const p of notices.posts) if (postIDOK(p.id)) posts.set(p.id, p);
+      return posts;
+    }
+    const ids = [...new Set((notices.notices || []).map(n => n.post))].filter(id => postIDOK(id));
+    const read = async () => {
+      while (ids.length > 0) {
+        const id = ids.shift();
+        try { posts.set(id, await svc.getPost(token, id)); } catch (e) { goErr(e); }
+      }
+    };
+    await Promise.all([read(), read(), read()]);
+    return posts;
+  }
   async function noticePage(b) {
     const tab = firstOf(str(b, "tab"), "all");
     let after = 0;
@@ -3391,16 +3438,17 @@
     const a = accountCopy();
     let notices = zero("Notices");
     if (a.token !== "") notices = await call("GET", "me/notices?" + valuesEncode({ tab, after: String(after) }), a.token, undefined, "Notices");
-    const rows = [], row = timelineRows(a), posts = new Map();
+    const rows = [], row = timelineRows(a), posts = await noticePosts(a.token, notices), items = new Map();
+    // a post that shows a work asks for that too: three at a time as well, or a long list waits for each in turn
+    const ids = [...posts.keys()];
+    const draw = async () => { while (ids.length > 0) { const id = ids.shift(); items.set(id, await row(posts.get(id))); } };
+    await Promise.all([draw(), draw(), draw()]);
     let highest = 0;
     for (const n of notices.notices || []) {
       highest = Math.max(highest, n.seq);
-      if (!posts.has(n.post) && postIDOK(n.post)) {
-        try { posts.set(n.post, await row(await svc.getPost(a.token, n.post))); } catch (e) { goErr(e); posts.set(n.post, null); }
-      }
       const actors = (n.from || []).map(actor => Object.assign(zero("Profile"), actor, { pic: profilePic(actor) }));
       rows.push({ seq: n.seq, kind: n.kind, post: n.post, from: marshal("[]pagePerson", actors), count: n.count, bases: marshal("[]string", n.bases), at: n.at,
-        unread: n.seq > a.seen, item: marshal("*timelinePost", posts.has(n.post) ? posts.get(n.post) : null) });
+        unread: n.seq > a.seen, item: marshal("*timelinePost", items.has(n.post) ? items.get(n.post) : null) });
     }
     cache.noticeAccount = a.acc.id; cache.noticeMax = highest;
     if (a.token !== "" && highest > a.seen) changeAccount(a.token, d => { d.seen = Math.max(d.seen, highest); });
@@ -3508,14 +3556,14 @@
 
   route("assets", async () => {
     let counts;
-    try { counts = await call("GET", "assets", "", undefined, "AssetCounts"); } catch (e) { return refused(goErr(e)); }
+    try { counts = await call("GET", "assets", accountCopy().token, undefined, "AssetCounts"); } catch (e) { return refused(goErr(e)); }
     return { ok: true, counts: marshal("{}int", counts.counts) };
   });
   route("asset", async b => {
     const id = str(b, "booth_id");
     if (!boothIDOK(id)) return refused(fail("bad_request"));
     let result;
-    try { result = await call("GET", "assets/" + id, "", undefined, "AssetWorks"); } catch (e) { return refused(goErr(e)); }
+    try { result = await call("GET", "assets/" + id, accountCopy().token, undefined, "AssetWorks"); } catch (e) { return refused(goErr(e)); }
     const c = await loadCommunity(false), byID = new Map();
     for (const row of workRows(c)) byID.set(row.id, row);
     let rows = [];
@@ -3761,7 +3809,7 @@
         }
         state = await call(method, path, a.token, input, "BoothState");
         // the account learns its verified shop, and its public profile is read again next time
-        cache.profiles.delete(a.acc.id);
+        cache.profiles.delete(a.token + "\n" + a.acc.id);
         changeAccount(a.token, d => { d.acc = Object.assign({}, d.acc, { booth: state.shop }); });
       });
       return answer({ booth: marshal("BoothState", state) }, err);
@@ -3771,15 +3819,19 @@
   route("booth/start", boothRoute("POST", "me/booth"));
   route("booth/check", boothRoute("POST", "me/booth/check"));
   route("booth/unbind", boothRoute("DELETE", "me/booth"));
-  route("email/code", async b => answer(null, await attempt(async () => {
-    const a = needAccount();
-    await call("POST", "me/email/code", a.token, { email: str(b, "email") });
-  })));
+  route("email/code", async b => {
+    let sent = null;
+    const err = await attempt(async () => {
+      const a = needAccount();
+      sent = await call("POST", "me/email/code", a.token, marshal("EmailChangeCodeReq", { email: str(b, "email"), old: str(b, "old") }), "EmailChangeSent");
+    });
+    return answer({ old_code: !!sent?.old_code }, err);
+  });
   route("email/change", b => withAccountLock(async () => {
     let updated = zero("Account");
     const err = await attempt(async () => {
       const a = needAccount();
-      updated = await call("POST", "me/email", a.token, { email: str(b, "email"), code: str(b, "code") }, "Account");
+      updated = await call("POST", "me/email", a.token, marshal("EmailChangeReq", { email: str(b, "email"), code: str(b, "code"), old_code: str(b, "old_code") }), "Account");
       if (updated.id !== a.acc.id) throw new GoError("社区服务返回的内容有误");
       changeAccount(a.token, d => { d.acc = updated; });
     });
@@ -3812,7 +3864,7 @@
           a = decode("ErrorAnswer", JSON.parse(text), { bad: false });
         } catch (e) { /* (not JSON) */ }
         const msg = firstOf(a.message, serviceMessage(a.error), ruleMessage(a.error), "社区服务请求失败（HTTP " + status + "）");
-        throw new ServiceError(a.error, msg.split(token).join("***"), status, status >= 500);
+        throw new ServiceError(a.error, msg.split(token).join("***"), status, serviceGone(status, a.error));
       }
       try { blob = await resp.blob(); } catch (e) { throw netError(e); }
     } finally { clearTimeout(timer); }
@@ -3835,11 +3887,12 @@
 
   // ---------- the entry: what the page's api() hands over for /api/community/<route> ----------
 
-  // the body as the program reads it: JSON, at most 4 MB (a larger one reads as an empty object there), an object
-  function bodyOf(body) {
+  // the body as the program reads it: JSON, as large as it takes for the route (bodyLimit in internal/server/api.go; a larger one reads as an empty object there), an object
+  const BODY_MAX = { "work/publish": 54 << 20, "work/update": 54 << 20, picture: 12 << 20 };
+  function bodyOf(route, body) {
     let text;
     try { text = JSON.stringify(body === undefined ? {} : body); } catch (e) { return {}; }
-    if (text === undefined || blen(text) > 4 << 20) return {};
+    if (text === undefined || blen(text) > (has2(BODY_MAX, route) ? BODY_MAX[route] : 4 << 20)) return {};
     const v = JSON.parse(text);
     return isObj(v) ? v : {};
   }
@@ -3847,7 +3900,7 @@
     const f = has2(ROUTES, route) ? ROUTES[route] : null;
     // (the program answers a route it does not have with 404, which api() turns into this error)
     if (!f) throw new Error("程序返回错误 404（/api/community/" + route + "）");
-    const r = await f(bodyOf(body));
+    const r = await f(bodyOf(route, body));
     return JSON.parse(JSON.stringify(r));
   }
 

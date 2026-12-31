@@ -28,14 +28,15 @@ function palFind(q) {
   const score = c => { const l = c.label.toLowerCase(); return l === k ? 0 : l.startsWith(k) ? 1 : l.includes(k) ? 2 : 3; };
   const cmds = palCommands().filter(c => !k || hit(c.label) || hit(c.kind)).map((c, i) => [score(c), i, c]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
   if (!k) return cmds;
-  const assets = (S.data.assets || []).filter(a => !a.virtual && (hit(a.name) || hit(a.zh) || hit(a.shop) || (a.bases || []).some(hit))).slice(0, 8)
-    .map(a => ({ label: a.name, kind: a.category || "素材", sub: a.zh || a.shop || "", data: true, run: () => { closeModal(true); setView("lib"); renderDrawer(a.key); } }));
+  const assets = (S.data.assets || []).filter(a => !a.virtual && (hit(a.name) || hit(a.nameZh) || hit(shopOf(a)) || (a.bases || []).some(hit))).slice(0, 8)
+    .map(a => ({ label: a.name, kind: a.category || "素材", sub: (!S.data.settings.hideZh && a.nameZh) || shopOf(a), data: true, run: () => { closeModal(true); setView("lib"); renderDrawer(a.key); } }));
   const projs = (S.projs || []).filter(p => hit(p.name)).slice(0, 5)
     .map(p => ({ label: p.name, kind: "工程", data: true, run: () => { closeModal(true); setView("proj"); if (typeof ckOpenProj === "function") ckOpenProj(p.path); } }));
   return [...cmds, ...projs, ...assets];
 }
 function palOpen() {
   if (typeof S === "undefined" || !S.data) return;
+  if ($("#modal").classList.contains("on") || S.setup || ($("#guide") || {}).open) return; // (an open window keeps what is typed in it; the first-run screen has to be finished)
   if (!(S.projs || []).length && typeof loadProjects === "function") loadProjects(); // projects are searchable once loaded
   const m = $("#modal"); m.dataset.kind = "palette";
   PAL.q = ""; PAL.i = 0;

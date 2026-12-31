@@ -6,8 +6,9 @@
 
 // project, folder: what is chosen; folders: the project's asset folders (null: not read yet); d: the draft the
 // program made (or the file there); m: what the form says (bases with their blendshapes as text, parts with their
-// meshes as text); saved: where the file was written
-const AU = { project: "", folders: null, folder: "", d: null, m: null, busy: "", err: "", saved: "" };
+// meshes as text); saved: where the file was written; seq: the last question asked (an answer to an earlier one is
+// not used: another project or folder was picked, or the window was opened again)
+const AU = { seq: 0, project: "", folders: null, folder: "", d: null, m: null, busy: "", err: "", saved: "" };
 const AU_KIND_EN = { 素体: "base", 衣服: "outfit", 头发: "hair", 皮肤: "skin", 表情: "expression", 配饰: "accessory", 道具: "prop", 光影: "lighting", 互动: "gimmick", 面捕: "face-tracking" };
 
 function authorOpenNow() { const m = $("#modal"); return m.classList.contains("on") && m.dataset.kind === "author"; }
@@ -19,26 +20,30 @@ function authorSettingsRow() {
 async function authorOpen() {
   const ps = S.data.projects || [];
   const cur = AI.proj ? AI.proj.path : (typeof lastProject === "function" ? lastProject() : "");
-  Object.assign(AU, { project: ps.some(p => p.path === cur) ? cur : (ps[0] || {}).path || "", folders: null, folder: "", d: null, m: null, busy: "", err: "", saved: "" });
+  Object.assign(AU, { seq: AU.seq + 1, project: ps.some(p => p.path === cur) ? cur : (ps[0] || {}).path || "", folders: null, folder: "", d: null, m: null, busy: "", err: "", saved: "" });
   $("#modal").dataset.kind = "author";
   authorDraw(true); showModal();
   if (AU.project) await authorFolders();
 }
 async function authorFolders() {
+  const seq = ++AU.seq; AU.busy = "";
   AU.folders = null; AU.folder = ""; AU.d = null; AU.m = null; AU.err = ""; AU.saved = "";
   authorDraw();
   let r;
   try { r = await api("/api/author/folders", { project: AU.project }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+  if (seq !== AU.seq) return;
   if (!authorOpenNow()) return;
   if (r.ok) AU.folders = r.folders || []; else { AU.folders = []; AU.err = r.err || "无法读取"; }
   authorDraw();
 }
 async function authorDraft() {
+  const seq = ++AU.seq; AU.busy = "";
   AU.d = null; AU.m = null; AU.err = ""; AU.saved = "";
   if (!AU.folder) return authorDraw();
   AU.busy = "draft"; authorDraw();
   let r;
   try { r = await api("/api/author/draft", { project: AU.project, folder: AU.folder }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+  if (seq !== AU.seq) return;
   AU.busy = "";
   if (!authorOpenNow()) return;
   if (!r.ok) { AU.err = r.err || "无法读取"; return authorDraw(); }
@@ -148,9 +153,12 @@ async function authorDo(what, el) {
   AU.err = "";
   if (what === "copy") { copyText(JSON.stringify(man, null, 2) + "\n", "已复制 JSON"); return authorDraw(); }
   if (what === "save") {
+    const { seq, project, folder } = AU;
     AU.busy = "save"; AU.saved = ""; authorDraw();
     let r;
-    try { r = await api("/api/author/save", { project: AU.project, folder: AU.folder, manifest: man }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+    try { r = await api("/api/author/save", { project, folder, manifest: man }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
+    // closed, or another folder picked meanwhile: the form on screen is not this folder's any more
+    if (seq !== AU.seq || !authorOpenNow()) return toast(`「${rootLabel(folder)}」：${r.ok ? "已保存" : r.err || "未能保存"}`, r.ok ? 2500 : 5000);
     AU.busy = "";
     if (!r.ok) { AU.err = r.err || "未能保存"; return authorDraw(); }
     AU.saved = r.file;

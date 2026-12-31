@@ -274,7 +274,7 @@ document.addEventListener("click", async e => {
       const id = b.dataset.id || (it && it.id); if (!id) return;
       const seed = it && it.id === id ? { id, title: it.name, shop: it.shop || "", thumb: it.image || "", price: it.price || "" } : { id, title: b.dataset.name || "" };
       b.disabled = true;
-      await wishAdd(seed);
+      if (!await wishAdd(seed)) { b.disabled = false; return; }
       ocbDraw(); if (typeof ocDraw === "function") ocDraw();
       return;
     }
@@ -282,6 +282,7 @@ document.addEventListener("click", async e => {
     case "dl":
       b.disabled = true;
       await startDownload(b.dataset.item, [b.dataset.dl]);
+      b.disabled = false; // (one that did not start can be pressed again; for one that did, the redraw shows its progress)
       OCB.dl.add(b.dataset.dl); // (followed from here: the window's list of downloads has been read again)
       ocbDraw(); if (typeof ocDraw === "function") ocDraw(); if ($("#modal").dataset.kind === "oneclick") ocJobDraw();
       return;

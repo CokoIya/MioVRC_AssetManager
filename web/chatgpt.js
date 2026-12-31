@@ -41,6 +41,7 @@ function gptCardHTML() {
   }
   return `<div class="gptcard" id="gpt_card"><h4>使用你的 ChatGPT 套餐</h4>
     <p class="hint2">无需 API Key：AI 请求计入你的 ChatGPT 套餐用量，可在 ChatGPT 的设置中查看和限制。MioVRCA 本身免费，不收取任何费用。<button class="linkbtn" data-link="gpthelp">了解哪些套餐可用</button></p>
+    <p class="hint2">已有 OpenAI 或兼容服务的 API Key？<button class="linkbtn" data-aiprov="openai">使用 API Key</button></p>
     ${body}${g.err && !g.pending ? `<div class="aitest err">${esc(g.err)}</div>` : ""}${g.unread ? `<div class="aitest err">ChatGPT 登录文件暂时无法读取，请稍后重试</div>` : ""}</div>`;
 }
 
@@ -57,11 +58,18 @@ function gptWelcome() {
 
 // the dialog drawn again where it was scrolled to (the sign-in moved on)
 async function gptRedraw() {
-  if (!$("#modal").classList.contains("on") || $("#modal").dataset.kind !== "aicfg" || !AI.cfgForm) return;
+  if (!$("#modal").classList.contains("on") || $("#modal").dataset.kind !== "aicfg" || !AI.cfgForm || AI.cfgForm.provider !== "chatgpt") return;
+  aiCfgKeep();
   const body = $("#modal .mbody"), top = body ? body.scrollTop : 0;
   if (gptWelcomeDue()) return gptWelcome();
   await openAICfg(true);
   const b2 = $("#modal .mbody"); if (b2) b2.scrollTop = top;
+}
+
+// A sign-in response can be older than a newly saved API key, even for the same provider.
+function gptUpdate(c) {
+  if (!AI.cfg || (gptOn() && gptOn(c))) AI.cfg = c;
+  else AI.cfg.chatgpt = c.chatgpt;
 }
 
 // a sign-in under way: followed until it ends, then the dialog shows how it went
@@ -70,7 +78,7 @@ function gptFollow() {
   GPT.timer = setTimeout(async () => {
     let r;
     try { r = await api("/api/ai/config", {}); } catch (e) { return gptFollow(); }
-    if (r.ok) AI.cfg = r.ai;
+    if (r.ok) gptUpdate(r.ai);
     const g = gptState();
     if (g.pending) { if (gptCfgOpen()) gptCardDraw(); return gptFollow(); }
     if (!gptCfgOpen()) return;
@@ -101,11 +109,11 @@ async function gptAction(b) {
     let r;
     try { r = await api("/api/ai/chatgpt/signin", { mode: what === "gptother" ? "other" : what === "gptconsent" ? "consent" : "", account: b.dataset.acct || "" }); } catch (e) { r = { ok: false, err: "程序无响应" }; }
     if (!r.ok) { b.disabled = false; toast(r.err || "无法开始登录", 5000); return; }
-    AI.cfg = r.ai; await gptRedraw(); gptFollow(); return;
+    gptUpdate(r.ai); await gptRedraw(); gptFollow(); return;
   }
   if (what === "gptcancel") {
     let r; try { r = await api("/api/ai/chatgpt/cancel", {}); } catch (e) { r = { ok: false }; }
-    if (r.ok) AI.cfg = r.ai;
+    if (r.ok) gptUpdate(r.ai);
     return gptRedraw();
   }
   if (what === "gptreopen") {
@@ -118,13 +126,13 @@ async function gptAction(b) {
     b.disabled = true;
     let r; try { r = await api("/api/ai/chatgpt/signout", {}); } catch (e) { r = { ok: false, err: "程序无响应" }; }
     if (!r.ok) { b.disabled = false; toast(r.err || "退出失败", 5000); return; }
-    AI.cfg = r.ai;
+    gptUpdate(r.ai);
     if (AI.cfgForm) { delete AI.cfgForm.models.chatgpt; if (AI.cfgForm.names) delete AI.cfgForm.names.chatgpt; }
     toast(r.revoked ? "已退出 ChatGPT 账号" : "已退出登录，但未能确认已在 OpenAI 撤销授权。可在 ChatGPT 的设置中断开本软件", r.revoked ? 3000 : 9000);
     return gptRedraw();
   }
   if (what === "gptok") { // the note that the plan is in use was read
-    try { const r = await api("/api/ai/chatgpt/welcomed", {}); if (r.ok) AI.cfg = r.ai; } catch (e) {}
+    try { const r = await api("/api/ai/chatgpt/welcomed", {}); if (r.ok) gptUpdate(r.ai); } catch (e) {}
     if (!AI.cfgForm) return closeModal();
     await openAICfg(true);
     gptModelsSoon();

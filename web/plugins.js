@@ -5,7 +5,7 @@
 // program (pluginJob). Packages put into Packages/ by hand are listed and never touched.
 "use strict";
 
-const PL = { project: "", name: "", rows: null, err: "", pre: false, pick: {}, unity: "", seenJob: null, opened: 0, timer: 0 };
+const PL = { session: 0, seq: 0, project: "", name: "", rows: null, err: "", pre: false, pick: {}, unity: "", seenJob: null, opened: 0, timer: 0 };
 
 function plOpenNow() { const m = $("#modal"); return m.classList.contains("on") && m.dataset.kind === "plugins"; }
 function plCan(p) { return !p.embedded && !!p.newest && p.newest !== p.installed; }
@@ -16,15 +16,17 @@ function plJob() { const j = (S.data || {}).pluginJob; return j && j.project ===
 function plRunning() { const j = plJob(); return !!(j && j.stage !== "done" && j.stage !== "failed"); }
 
 async function plOpen(path, name) {
-  Object.assign(PL, { project: path, name: name || rootLabel(path), rows: null, err: "", pick: {}, unity: "", opened: Date.now() });
-  const j = plJob(); PL.seenJob = j ? j.id : null; // (an update that ended before is not shown again)
+  Object.assign(PL, { session: PL.session + 1, project: path, name: name || rootLabel(path), rows: null, err: "", pick: {}, unity: "", opened: Date.now() });
+  const j = plJob(); PL.seenJob = j && !plRunning() ? j.id : null; // (an update that ended before is not shown again)
   $("#modal").dataset.kind = "plugins";
   plDraw(true); showModal();
   await plLoad();
 }
 async function plLoad() {
+  const seq = ++PL.seq; // (only the last question's answer counts: another project, or 「包含预发布版本」 switched meanwhile)
   let r;
   try { r = await api("/api/project/plugins", { project: PL.project, pre: PL.pre }); } catch (e) { r = { ok: false, err: e.message }; }
+  if (seq !== PL.seq) return;
   if (!plOpenNow()) return;
   if (!r.ok) { PL.err = r.err || "无法读取插件"; return plDraw(); }
   PL.err = ""; PL.rows = r.packages || []; PL.unity = r.unity || "";
@@ -93,10 +95,13 @@ async function plDo(what, el) {
     const ids = (PL.rows || []).filter(p => plCan(p) && PL.pick[p.id]).map(p => p.id);
     if (!ids.length || plRunning()) return;
     el.disabled = true;
+    const { session, project, name } = PL;
     let r;
-    try { r = await api("/api/project/plugins/update", { project: PL.project, ids, pre: PL.pre }); } catch (e) { r = { ok: false, err: e.message }; }
-    if (!r.ok) { el.disabled = false; toast(r.err || "无法开始更新", 5000); return; }
-    PL.seenJob = null; S.data.pluginJob = r.job; plDraw(); poll(true);
+    try { r = await api("/api/project/plugins/update", { project, ids, pre: PL.pre }); } catch (e) { r = { ok: false, err: e.message }; }
+    const here = session === PL.session && plOpenNow(); // (else closed, or opened again, meanwhile)
+    if (!r.ok) { el.disabled = false; toast(here ? r.err || "无法开始更新" : `「${name}」：${r.err || "无法开始更新"}`, 5000); return; }
+    if (here) PL.seenJob = null;
+    S.data.pluginJob = r.job; plDraw(); poll(true);
   }
 }
 document.addEventListener("click", e => {

@@ -619,6 +619,8 @@ select, .btn { transition: background-color .15s ease, border-color .15s ease, c
 .grid.bulk .card.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid.bulk .card .cover::after { content: ""; position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid rgba(255, 255, 255, .85); background: rgba(12, 13, 20, .55); z-index: 3; }
 .grid.bulk .card.sel .cover::after { content: "✓"; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 14px; font-weight: 700; background: var(--accent-fill); border-color: var(--accent-fill); }
+.grid.bulk .card.selpart { outline: 2px dashed var(--accent); outline-offset: 1px; } /* only some of the versions it shows are picked */
+.grid.bulk .card.selpart .cover::after { content: "–"; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 14px; font-weight: 700; background: var(--accent-fill); border-color: var(--accent-fill); }
 
 /* Booth result cards */
 .sbadges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
@@ -866,6 +868,10 @@ body.paneon .toast.on { transform: translate(-50%, 0); }
 .aistep.ask { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .aistep.ask.open { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .aistep.ask .out { color: var(--faint); margin-top: 4px; }
+/* every argument of the call, when the question cannot hold them */
+.askmore { margin-top: 6px; }
+.askmore > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.askmore > pre { margin: 6px 0 0; max-height: 240px; overflow: auto; font: 12px/1.55 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .aioutfits { display: grid; gap: 6px; margin: 8px 0 10px; max-height: 28vh; overflow: auto; }
 .aitook { margin-left: 8px; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .aiskip { margin-left: 8px; height: 22px; padding: 0 8px; font-size: 12px; }
@@ -963,6 +969,9 @@ body.paneon .toast.on { transform: translate(-50%, 0); }
 .pchat .pipe-result .aistep.ask { display: flex; flex-direction: column; min-height: 0; }
 .pchat .pipe-result .aistep.ask > div:first-child, .rmaskbody { overflow-y: auto; overscroll-behavior: contain; }
 .pchat .pipe-result .aistep.ask .btnrow { flex: none; }
+/* a waiting question with its call's arguments takes more of the panel and scrolls as one, its answers below */
+.pchat .pipe-result:has(.askmore) { max-height: min(55%, 480px); }
+.pchat .pipe-result .askmore > pre { max-height: none; }
 .aistep.rmask { white-space: normal; }
 .rmask [data-rm-fold] { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; padding: 0; text-align: left; background: none; border: 0; color: inherit; border-radius: 4px; font: inherit; cursor: pointer; }
 .rmask [data-rm-fold] > span:first-child { flex: 1; font-weight: 600; }
@@ -1437,7 +1446,7 @@ body.paneon .offline:not([hidden]) ~ .toast { top: 104px; }
 .updproj .num { flex: none; color: var(--faint); font-size: 12px; }
 .updproj .num b, .ltsum b, .ltgroup .gh b, .ltselinfo b { margin-left: 5px; color: var(--text); font-weight: 600; }
 .updproj .msg { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.updproj.failed .msg { white-space: normal; overflow-wrap: anywhere; }
+.updproj.failed .msg, .updproj.done .msg { white-space: normal; overflow-wrap: anywhere; }
 .updchoose { margin: 8px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 6%, transparent); }
 .updhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 15px; overflow-wrap: anywhere; }
 .updpick .cand { margin-bottom: 6px; }
@@ -1660,9 +1669,11 @@ body.paneon .offline:not([hidden]) ~ .toast { top: 104px; }
 
 /* AI usage and cost (1.7.11) */
 .aiuse .atable td { vertical-align: top; }
-.aiuse > .hint { margin-top: 10px; }
+.aiuse .hint { margin-top: 10px; }
 .aiuse .atable tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-.aiuse .atable .sub { font-size: 12px; color: var(--muted); }
+.aiuse .atable .sub { font-size: 12px; color: var(--muted); white-space: normal; overflow: visible; } /* (the button after a price must not be cut off) */
+.aiuse .atable th:first-child { width: 21%; }
+.aiuse .atable th:last-child { width: 31%; }
 .aiuse .prices .pr { display: inline-block; margin-right: 10px; white-space: nowrap; }
 .aiuse .prices .linkbtn { margin-left: 8px; }
 .aibal { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }

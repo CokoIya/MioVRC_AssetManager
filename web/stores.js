@@ -12,7 +12,7 @@ const W = { on: false, items: [], byKey: new Map(), unseen: 0, watch: true, paus
   likes: { on: false }, // the player's スキ！ on Booth: put on the list at each purchase sync (on), and what the last one found
   // what the list shows: a category as the library's (the program files each item, booth/wishlist.go), base bodies
   // (any of them), the words in the header's search box; allBases: every base body in the side bar, not the first few
-  cat: "全部", bases: new Set(), q: "", allBases: false };
+  categories: [], cat: "全部", bases: new Set(), q: "", allBases: false };
 // Jinxxy lives in the 闲鱼 tab (a sixth tab does not fit the header at 720 px): site = whose pages that tab shows
 const JX = { site: "xianyu", base: "https://jinxxy.com", search: "", q: { xianyu: "", jinxxy: "" }, files: [], told: null, saved: "", fsig: "", lsig: "" };
 const WISH_ICON = '<svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
@@ -37,10 +37,15 @@ function storesLoaded() {
   const p = storesFetch().catch(e => console.error(e)); // (a fault here must not look like a lost connection to load()'s caller)
   if (!storesFirst) { storesFirst = p; return p; }
 }
+// A slower poll started before a category edit must not overwrite its refreshed result.
+let storesAsked = 0, storesAccepted = 0;
 async function storesFetch() {
+  const request = ++storesAsked;
   let r;
   try { r = await api("/api/stores/state", {}); } catch (e) { return; }
-  if (!r || !r.ok) return;
+  if (!r || !r.ok || request < storesAccepted) return;
+  storesAccepted = request;
+  W.categories = r.wishCategories || (S.data.categories || []).filter(c => !(S.data.settings?.customCats || []).includes(c));
   if (r.jinxxy) { JX.base = r.jinxxy.base; JX.search = r.jinxxy.search; }
   jxFiles(r.files || []);
   const changed = wishTake(r.wish || {}), fchanged = followTake(r.follow || {});
@@ -170,7 +175,7 @@ function wishFilterHTML() {
   const inCat = W.items.filter(x => wishMatch(x, "cat")), cc = {};
   for (const x of inCat) { const c = x.category || "其他"; cc[c] = (cc[c] || 0) + 1; }
   let h = `<div class="wlfilt"><h3>分类</h3>` + navItem("全部", inCat.length, W.cat === "全部", `data-wl="cat" data-cat="全部"`);
-  for (const c of S.data.categories || []) if (cc[c] || W.cat === c) h += navItem(c, cc[c] || 0, W.cat === c, `data-wl="cat" data-cat="${esc(c)}"`, CAT_COLOR[c]);
+  for (const c of W.categories) if (cc[c] || W.cat === c) h += navItem(c, cc[c] || 0, W.cat === c, `data-wl="cat" data-cat="${esc(c)}"`, wishColor(c));
   const bc = {};
   for (const x of W.items) if (wishMatch(x, "bases")) for (const b of x.bases || []) bc[b] = (bc[b] || 0) + 1;
   const names = Object.keys(bc).sort((a, b) => bc[b] - bc[a] || a.localeCompare(b));
@@ -230,20 +235,27 @@ function wishState(x) {
 // 适配你的素体 (POST /api/booth/compat): whether an item is made for one of the library's bases, how many players put
 // it on them, and what they set; kept for the session. A list asks without going to Booth; the shop drawer may read
 // the item's page (detail). A slot (data-cp) is filled in place when the answer comes.
-const CP = { got: new Map(), detailed: new Set(), busy: false, mine: [] };
+// list: the ids of the list on screen; one: the item just opened. Both are asked for in turn, one request at a time.
+const CP = { got: new Map(), detailed: new Set(), busy: false, mine: [], list: [], one: "" };
 async function compatLoad(ids, detail) {
   ids = [...new Set(ids.map(String).filter(id => /^\d{1,12}$/.test(id)))];
-  const want = detail ? ids.filter(id => !CP.detailed.has(id)).slice(0, 1) : ids.filter(id => !CP.got.has(id)).slice(0, 60);
-  if (!want.length || CP.busy) return compatFill();
-  CP.busy = true; let r;
-  try { r = await api("/api/booth/compat", detail ? { ids: want, detail: true } : { ids: want }); } catch (e) { r = null; }
-  CP.busy = false;
-  if (r && r.ok) {
+  if (detail) CP.one = ids[0] || ""; else CP.list = ids;
+  if (CP.busy) return compatFill(); // (the loop under way takes up what is wanted now)
+  CP.busy = true;
+  for (;;) { // 60 at a time, as many as one request may ask for; an opened item first
+    const one = CP.one && !CP.detailed.has(CP.one) ? CP.one : "", want = one ? [one] : CP.list.filter(id => !CP.got.has(id)).slice(0, 60);
+    CP.one = "";
+    if (!want.length) break;
+    let r;
+    try { r = await api("/api/booth/compat", one ? { ids: want, detail: true } : { ids: want }); } catch (e) { r = null; }
+    if (!r || !r.ok) { if (!one) CP.list = []; continue; } // (the list's next drawing asks again)
+    if (one) CP.detailed.add(one);
     CP.mine = r.mine || CP.mine;
     for (const [id, x] of Object.entries(r.items || {})) CP.got.set(id, x);
-    if (detail) want.forEach(id => CP.detailed.add(id));
+    for (const id of want) if (!CP.got.has(id)) CP.got.set(id, {}); // (asked, and nothing said: not asked for ever)
+    compatFill();
   }
-  compatFill();
+  CP.busy = false; compatFill();
 }
 function compatHTML(id, long) {
   const x = CP.got.get(String(id)); if (!x || !CP.mine.length) return "";
@@ -374,21 +386,24 @@ function wishSeed(id) {
     thumb: hit.thumb || (it && (it.images || [])[0]) || "", price: (it && it.price) || hit.price || "", category: (it && it.category) || hit.category || "" };
 }
 // the category on a row or a card: the player's choice where there is one (「更改分类」), as on a library card
+function wishColor(c) { return c === "世界" ? "#45c5ba" : CAT_COLOR[c] || "#8b8fa6"; }
 function wishCatBtn(x) {
   const c = x.category || "其他";
-  return `<button class="cat wlcat" data-wl="setcat" title="更改分类"><i style="background:${CAT_COLOR[c] || "#8b8fa6"}"></i>${esc(c)}</button>`;
+  return `<button class="cat wlcat" data-wl="setcat" title="更改分类" aria-haspopup="dialog"><i style="background:${wishColor(c)}"></i><span>${esc(c)}</span>${
+    x.manualCategory ? '<small>手动</small>' : ""}${ICON.edit}</button>`;
 }
 function wishCatOpen(key) {
   const x = W.byKey.get(key); if (!x) return;
-  const m = $("#modal"), auto = x.autoCategory || "其他", own = x.category !== auto ? x.category : "";
-  // Wish categories are stored separately from the library's custom categories.
-  const cats = (S.data.categories || []).filter(c => !(S.data.settings?.customCats || []).includes(c));
+  const m = $("#modal"), auto = x.autoCategory || "其他", own = x.manualCategory || "";
   m.dataset.kind = "wlcat";
   m.innerHTML = `<div class="mhead">更改分类</div><div class="mbody">
-    <p class="lead">${esc(x.title)}</p>
-    <div class="row"><label for="wl_cat">分类</label><select id="wl_cat"><option value="">自动（${esc(auto)}）</option>${
-      cats.map(c => `<option${c === own ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-  </div><div class="mfoot"><button class="btn ghost" data-m="close">取消</button><button class="btn primary" data-wl="catsave" data-key="${esc(key)}">保存</button></div>`;
+    <p class="lead" data-i18n="off">${esc(x.title)}</p>
+    <div class="row"><label for="wl_cat">分类</label><select id="wl_cat" aria-describedby="wl_cat_hint">
+      <option value="">自动分类</option>${W.categories.map(c => `<option value="${esc(c)}"${c === own ? " selected" : ""}>${esc(c)}</option>`).join("")}
+    </select></div>
+    <div id="wl_cat_hint" class="small muted"><span>当前自动分类</span> <strong>${esc(auto)}</strong><p>手动选择后，刷新商品信息也会保留此分类。</p></div>
+  </div><div class="mfoot wlcatfoot">${own ? `<button class="btn ghost" data-wl="catreset" data-key="${esc(key)}">恢复自动分类</button>` : ""}
+    <button class="btn ghost" data-m="close">取消</button><button class="btn primary" data-wl="catsave" data-key="${esc(key)}">保存</button></div>`;
   showModal();
   $("#wl_cat").focus();
 }
@@ -436,10 +451,18 @@ async function wishAction(b) {
     case "open": return openWeb(boothItemURL(id), "booth");
     case "note": return wishNoteOpen(key);
     case "setcat": return wishCatOpen(key);
+    case "catreset":
     case "catsave": {
-      const r = await api("/api/wish/category", { key: b.dataset.key, category: $("#wl_cat").value });
-      if (!r.ok) { toast(r.err || "保存失败", 3500); return; }
-      closeModal(); toast("已更改分类"); return storesFetch();
+      const select = $("#wl_cat"), category = b.dataset.wl === "catreset" ? "" : select.value;
+      const fields = [select, ...document.querySelectorAll(".wlcatfoot [data-wl]")];
+      fields.forEach(el => el.disabled = true);
+      try {
+        const r = await api("/api/wish/category", { key: b.dataset.key, category });
+        if (!r.ok) { toast(r.err || "保存失败", 3500); return; }
+        if (select === $("#wl_cat") && $("#modal").classList.contains("on")) closeModal();
+        toast(category ? "已更改分类" : "已恢复自动分类");
+        return storesFetch();
+      } finally { fields.forEach(el => el.disabled = false); }
     }
     case "notesave": {
       const r = await api("/api/wish/note", { key: b.dataset.key, note: $("#wl_note").value });
